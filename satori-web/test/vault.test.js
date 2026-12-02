@@ -1,11 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 
 import { startServer } from "../src/server.js";
+import { resolveSessionDate } from "../src/vault.js";
 import {
   bootTestServer,
   cookieJar,
@@ -41,6 +43,240 @@ async function signIn(server, name, pin) {
   assert.equal(res.status, 200, `signing in ${name} failed`);
   return jar;
 }
+
+/** Latest vault_log_signal tool payload from a stub model's conversation context. */
+function latestLogSignalPayload(context) {
+  for (let i = context.messages.length - 1; i >= 0; i -= 1) {
+    const message = context.messages[i];
+    const parts = Array.isArray(message.content) ? message.content : [message.content];
+    for (const part of parts) {
+      const text = typeof part === "string" ? part : part?.text;
+      if (typeof text !== "string" || !text.includes('"status"')) continue;
+      try {
+        const payload = JSON.parse(text);
+        if (payload.status === "logged" || payload.status === "ephemeral_skipped") return payload;
+      } catch {
+        // Not the tool JSON payload.
+      }
+    }
+  }
+  return null;
+}
+
+test("vault_log_signal clamps future session_date to server today while keeping past dates", async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const past = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const future = new Date(Date.now() + 28 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+  const server = await bootTestServer({
+    stubResponses: [
+      {
+        toolCalls: [
+          {
+            name: "vault_log_signal",
+            arguments: {
+              theme: "future fabricated chronology",
+              layer: "signal",
+              summary: "Model invented a date weeks ahead.",
+              session_date: future,
+            },
+          },
+        ],
+      },
+      (context) => {
+        const payload = latestLogSignalPayload(context);
+        return fauxAssistantMessage(
+          JSON.stringify({
+            clamped: Boolean(
+              payload &&
+                payload.session_date === today &&
+                payload.date_clamped === true,
+            ),
+          }),
+        );
+      },
+      {
+        toolCalls: [
+          {
+            name: "vault_log_signal",
+            arguments: {
+              theme: "past backdated note",
+              layer: "signal",
+              summary: "A legitimate backdated structural note.",
+              session_date: past,
+            },
+          },
+        ],
+      },
+      (context) => {
+        const payload = latestLogSignalPayload(context);
+        return fauxAssistantMessage(
+          JSON.stringify({
+            pastKept: Boolean(
+              payload &&
+                payload.session_date === past &&
+                payload.date_clamped === undefined,
+            ),
+          }),
+        );
+      },
+      {
+        toolCalls: [
+          {
+            name: "vault_log_signal",
+            arguments: {
+              theme: "omitted date defaults today",
+              layer: "signal",
+              summary: "No session_date supplied by the model.",
+            },
+          },
+        ],
+      },
+      (context) => {
+        const payload = latestLogSignalPayload(context);
+        return fauxAssistantMessage(
+          JSON.stringify({
+            defaulted: Boolean(
+              payload &&
+                payload.session_date === today &&
+                payload.date_clamped === undefined,
+            ),
+          }),
+        );
+      },
+    ],
+  });
+  try {
+    const ada = await registerWithPin(server, "Ada", "4321");
+
+    const futureConversation = await createConversation(server, ada);
+    await submitPrompt(
+      server,
+      ada,
+      futureConversation.id,
+      "Please remember this with a wild future date.",
+    );
+    let entries = await getEntries(server, ada, futureConversation.id);
+    let replies = entries.filter((entry) => entry.kind === "assistant");
+    assert.equal(JSON.parse(replies[replies.length - 1].content).clamped, true);
+
+    const pastConversation = await createConversation(server, ada);
+    await submitPrompt(
+      server,
+      ada,
+      pastConversation.id,
+      "Also keep this older note on its real day.",
+    );
+    entries = await getEntries(server, ada, pastConversation.id);
+    replies = entries.filter((entry) => entry.kind === "assistant");
+    assert.equal(JSON.parse(replies[replies.length - 1].content).pastKept, true);
+
+    const omittedConversation = await createConversation(server, ada);
+    await submitPrompt(
+      server,
+      ada,
+      omittedConversation.id,
+      "And stamp today when I omit the date.",
+    );
+    entries = await getEntries(server, ada, omittedConversation.id);
+    replies = entries.filter((entry) => entry.kind === "assistant");
+    assert.equal(JSON.parse(replies[replies.length - 1].content).defaulted, true);
+  } finally {
+    await server.close();
+  }
+});
+
+test("resolveSessionDate rejects path traversal and invalid calendar dates", () => {
+  const today = "2026-12-02";
+  assert.deepEqual(resolveSessionDate("../../x", today), {
+    session_date: today,
+    date_clamped: false,
+  });
+  assert.deepEqual(resolveSessionDate("2026-02-30", today), {
+    session_date: today,
+    date_clamped: false,
+  });
+  // Date.parse would roll Feb 30 → Mar 2; the raw candidate must not pass through.
+  assert.notEqual(new Date(Date.parse("2026-02-30T00:00:00Z")).toISOString().slice(0, 10), "2026-02-30");
+});
+
+test("vault_log_signal clamps path-traversal and invalid session_date away from the filesystem", async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const vaultRoot = path.join(await tempDir(), "vaults");
+  const server = await bootTestServer({
+    vaultRoot,
+    stubResponses: [
+      {
+        toolCalls: [
+          {
+            name: "vault_log_signal",
+            arguments: {
+              theme: "path traversal chronology",
+              layer: "signal",
+              summary: "Model-supplied ../../x must never escape sessions/.",
+              session_date: "../../x",
+            },
+          },
+        ],
+      },
+      (context) => {
+        const payload = latestLogSignalPayload(context);
+        return fauxAssistantMessage(
+          JSON.stringify({
+            traversalSafe: Boolean(payload && payload.session_date === today),
+          }),
+        );
+      },
+      {
+        toolCalls: [
+          {
+            name: "vault_log_signal",
+            arguments: {
+              theme: "invalid calendar chronology",
+              layer: "signal",
+              summary: "Feb 30 must resolve to server today.",
+              session_date: "2026-02-30",
+            },
+          },
+        ],
+      },
+      (context) => {
+        const payload = latestLogSignalPayload(context);
+        return fauxAssistantMessage(
+          JSON.stringify({
+            invalidSafe: Boolean(payload && payload.session_date === today),
+          }),
+        );
+      },
+    ],
+  });
+  try {
+    const ada = await registerWithPin(server, "Ada", "4321");
+    const vaultDir = path.join(vaultRoot, "1-ada");
+
+    const traversalConversation = await createConversation(server, ada);
+    await submitPrompt(server, ada, traversalConversation.id, "Remember with a path-like date.");
+    let entries = await getEntries(server, ada, traversalConversation.id);
+    let replies = entries.filter((entry) => entry.kind === "assistant");
+    assert.equal(JSON.parse(replies[replies.length - 1].content).traversalSafe, true);
+
+    const invalidConversation = await createConversation(server, ada);
+    await submitPrompt(server, ada, invalidConversation.id, "Remember with Feb 30.");
+    entries = await getEntries(server, ada, invalidConversation.id);
+    replies = entries.filter((entry) => entry.kind === "assistant");
+    assert.equal(JSON.parse(replies[replies.length - 1].content).invalidSafe, true);
+
+    const sessionsDir = path.join(vaultDir, "sessions");
+    const sessionFiles = await fs.readdir(sessionsDir);
+    assert.deepEqual(sessionFiles, [`${today}.md`]);
+    // path.join(sessions, "../../x.md") would land next to the vault root.
+    await assert.rejects(fs.access(path.join(vaultRoot, "x.md")), /ENOENT/);
+    await assert.rejects(fs.access(path.join(vaultDir, "x.md")), /ENOENT/);
+    await assert.rejects(fs.access(path.join(sessionsDir, "x.md")), /ENOENT/);
+  } finally {
+    await server.close();
+  }
+});
 
 test("a memory the model writes in one conversation is recalled in the same user's new conversation", async () => {
   const memory = "Recurring tension between career autonomy and family obligation.";

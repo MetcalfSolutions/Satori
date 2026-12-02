@@ -94,6 +94,42 @@ function today() {
   return todayIso().slice(0, 10);
 }
 
+/**
+ * Stamp omitted dates as today; clamp future / non-ISO / invalid calendar dates
+ * down to server today. Only real `YYYY-MM-DD` past/today values pass through so
+ * imports, tests, and backdated notes keep working — path-like values such as
+ * `../../x` must never reach `appendSessionLine`.
+ * Mirrors `resolve_session_date` in `scripts/satori_memory.py`.
+ *
+ * @param {unknown} sessionDate
+ * @param {string} [serverToday]
+ * @returns {{ session_date: string, date_clamped: boolean }}
+ */
+export function resolveSessionDate(sessionDate, serverToday = today()) {
+  if (typeof sessionDate !== "string" || sessionDate.trim().length === 0) {
+    return { session_date: serverToday, date_clamped: false };
+  }
+  const candidate = sessionDate.trim();
+  // Exact ISO calendar date only — reject path traversal and other non-ISO raw values.
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(candidate)) {
+    return { session_date: serverToday, date_clamped: false };
+  }
+  const parsed = Date.parse(`${candidate}T00:00:00Z`);
+  if (Number.isNaN(parsed)) {
+    return { session_date: serverToday, date_clamped: false };
+  }
+  // Reject Date.parse rollover (e.g. 2026-02-30 → 2026-03-02).
+  const normalized = new Date(parsed).toISOString().slice(0, 10);
+  if (normalized !== candidate) {
+    return { session_date: serverToday, date_clamped: false };
+  }
+  // ISO YYYY-MM-DD compares lexicographically with calendar order.
+  if (candidate > serverToday) {
+    return { session_date: serverToday, date_clamped: true };
+  }
+  return { session_date: candidate, date_clamped: false };
+}
+
 /** Days between an ISO date and today (0 on unparseable dates). */
 function daysSince(dateText) {
   const parsed = Date.parse(`${String(dateText).slice(0, 10)}T00:00:00Z`);
@@ -428,9 +464,7 @@ function logSignal(vaultDir, args) {
 
   const theme = String(args.theme).trim();
   const layer = String(args.layer).trim().toLowerCase();
-  const date = typeof args.session_date === "string" && args.session_date.length > 0
-    ? args.session_date
-    : today();
+  const { session_date: date, date_clamped: dateClamped } = resolveSessionDate(args.session_date);
   const nowIso = new Date().toISOString();
 
   ensureVault(vaultDir);
@@ -478,16 +512,16 @@ function logSignal(vaultDir, args) {
     appendSessionLine(vaultDir, date, sessionLine(signalId, theme, effectiveLayer, count, cleaned));
     rebuildMarkdownFiles(vaultDir, db);
 
-    return {
-      payload: {
-        status: "logged",
-        id: signalId,
-        theme,
-        layer: effectiveLayer,
-        recurrence_count: count,
-        session_date: date,
-      },
+    const payload = {
+      status: "logged",
+      id: signalId,
+      theme,
+      layer: effectiveLayer,
+      recurrence_count: count,
+      session_date: date,
     };
+    if (dateClamped) payload.date_clamped = true;
+    return { payload };
   } finally {
     db.close();
   }
@@ -1020,7 +1054,11 @@ export function createVaultTools({ vaultRoot, userFor }) {
         }),
       ),
       session_date: opt(
-        str({ description: "ISO date (YYYY-MM-DD) the signal belongs to; today by default." }),
+        str({
+          description:
+            "ISO date (YYYY-MM-DD) the signal belongs to; defaults to the server's today. " +
+            "Future dates are clamped to today so vault chronology cannot skew forward.",
+        }),
       ),
     }),
     replay: "unsafe", // a rerun would double-count a recurrence
