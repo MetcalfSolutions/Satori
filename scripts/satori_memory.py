@@ -289,6 +289,33 @@ def decrypt_text_if_configured(payload: str, passphrase: str | None) -> str:
         ) from exc
 
 
+def resolve_session_date(session_date: str | None, *, server_today: dt.date | None = None) -> tuple[str, bool]:
+    """Stamp omitted dates as today; clamp future / non-ISO / invalid dates to today.
+
+    Only real ``YYYY-MM-DD`` past/today values pass through so imports, tests, and
+    backdated notes keep working. Path-like values such as ``../../x`` and invalid
+    calendar dates (e.g. ``2026-02-30``) resolve to server today and must never
+    reach the sessions filename. Returns ``(iso_date, date_clamped)``.
+    """
+    today = server_today or dt.date.today()
+    today_iso = today.isoformat()
+    if session_date is None:
+        return today_iso, False
+    raw = str(session_date).strip()
+    if not raw:
+        return today_iso, False
+    # Exact ISO calendar date only — reject path traversal and other non-ISO raw values.
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+        return today_iso, False
+    try:
+        parsed = dt.date.fromisoformat(raw)
+    except ValueError:
+        return today_iso, False
+    if parsed > today:
+        return today_iso, True
+    return parsed.isoformat(), False
+
+
 def sanitize_structural_summary(summary: str) -> str:
     """Enforce T4 data minimization: cap length <= 500 chars and scrub obvious PII."""
     cleaned = INVISIBLE_CHARS_RE.sub("", summary.strip())
@@ -477,7 +504,7 @@ def cmd_log_signal(args: argparse.Namespace) -> int:
     cleaned_summary = sanitize_structural_summary(args.summary)
     theme = args.theme.strip()
     layer = args.layer.strip().lower()
-    today = args.session_date or dt.date.today().isoformat()
+    today, date_clamped = resolve_session_date(getattr(args, "session_date", None))
     now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
 
     vault_dir = resolve_vault_dir(explicit_dir=args.dir, prefer_local=getattr(args, "local", False))
@@ -555,19 +582,17 @@ def cmd_log_signal(args: argparse.Namespace) -> int:
     rebuild_markdown_files(vault_dir, conn, passphrase=passphrase)
     conn.close()
 
-    print(
-        json.dumps(
-            {
-                "status": "logged",
-                "id": signal_id,
-                "theme": theme,
-                "layer": effective_layer,
-                "recurrence_count": new_count,
-                "session_date": today,
-            },
-            indent=2,
-        )
-    )
+    payload: dict[str, Any] = {
+        "status": "logged",
+        "id": signal_id,
+        "theme": theme,
+        "layer": effective_layer,
+        "recurrence_count": new_count,
+        "session_date": today,
+    }
+    if date_clamped:
+        payload["date_clamped"] = True
+    print(json.dumps(payload, indent=2))
     return 0
 
 

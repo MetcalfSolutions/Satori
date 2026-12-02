@@ -66,6 +66,10 @@ def days_ago(n: int) -> str:
     return (dt.date.today() - dt.timedelta(days=n)).isoformat()
 
 
+def days_ahead(n: int) -> str:
+    return (dt.date.today() + dt.timedelta(days=n)).isoformat()
+
+
 def parse_json_stream(text: str) -> list[dict]:
     """Parse concatenated JSON objects (some commands emit init + action JSON)."""
     decoder = json.JSONDecoder()
@@ -195,6 +199,110 @@ def test_log_signal_layer_promotion_signal_theme_pattern(vault, capsys):
 def test_log_signal_rejects_oversize_summary(vault, capsys):
     with pytest.raises(ValueError, match="500"):
         sm.cmd_log_signal(ns(vault, theme="Too long", layer="signal", summary="x" * (sm.MAX_SUMMARY_CHARS + 5), session_date=None, ephemeral=False))
+
+
+def test_resolve_session_date_defaults_clamps_and_preserves():
+    today = dt.date.today()
+    today_iso = today.isoformat()
+    past = (today - dt.timedelta(days=12)).isoformat()
+    future = (today + dt.timedelta(days=28)).isoformat()
+
+    assert sm.resolve_session_date(None, server_today=today) == (today_iso, False)
+    assert sm.resolve_session_date("", server_today=today) == (today_iso, False)
+    assert sm.resolve_session_date(past, server_today=today) == (past, False)
+    assert sm.resolve_session_date(today_iso, server_today=today) == (today_iso, False)
+    assert sm.resolve_session_date(future, server_today=today) == (today_iso, True)
+    # Non-ISO / path traversal and invalid calendar dates resolve to server today.
+    assert sm.resolve_session_date("../../x", server_today=today) == (today_iso, False)
+    assert sm.resolve_session_date("2026-02-30", server_today=today) == (today_iso, False)
+
+
+def test_log_signal_clamps_future_session_date(vault, capsys):
+    today = dt.date.today().isoformat()
+    past = days_ago(4)
+    future = days_ahead(42)
+
+    omitted = log_signal(vault, capsys, theme="Omitted date theme", layer="signal", summary="Defaults to today.")
+    assert omitted["session_date"] == today
+    assert "date_clamped" not in omitted
+
+    kept = log_signal(
+        vault, capsys, theme="Past date theme", layer="signal", summary="Backdated note stays.", date=past
+    )
+    assert kept["session_date"] == past
+    assert "date_clamped" not in kept
+
+    clamped = log_signal(
+        vault,
+        capsys,
+        theme="Future date theme",
+        layer="signal",
+        summary="Fabricated future must not skew chronology.",
+        date=future,
+    )
+    assert clamped["session_date"] == today
+    assert clamped["date_clamped"] is True
+
+    conn = sm.connect_db(vault)
+    row = conn.execute(
+        "SELECT session_date FROM signals WHERE theme = 'Future date theme'"
+    ).fetchone()
+    conn.close()
+    assert row["session_date"] == today
+    assert not (vault / "sessions" / f"{future}.md").exists()
+    assert (vault / "sessions" / f"{today}.md").exists()
+
+
+def test_log_signal_rejects_path_traversal_and_invalid_session_dates(vault, capsys):
+    """Non-ISO path traversal and invalid calendar dates must resolve to today.
+
+    A raw ``../../x`` must never reach the sessions filename (addendum on #40).
+    """
+    today = dt.date.today().isoformat()
+    traversal = "../../x"
+    invalid = "2026-02-30"
+
+    escaped = log_signal(
+        vault,
+        capsys,
+        theme="Traversal date theme",
+        layer="signal",
+        summary="Path-like session_date must not escape sessions/.",
+        date=traversal,
+    )
+    assert escaped["session_date"] == today
+    assert "date_clamped" not in escaped
+
+    invalid_payload = log_signal(
+        vault,
+        capsys,
+        theme="Invalid calendar date theme",
+        layer="signal",
+        summary="Feb 30 must not be accepted via rollover.",
+        date=invalid,
+    )
+    assert invalid_payload["session_date"] == today
+    assert "date_clamped" not in invalid_payload
+
+    sessions_dir = vault / "sessions"
+    assert (sessions_dir / f"{today}.md").exists()
+    # No traversal write outside sessions/ (sessions/../../x.md → vault/../x.md).
+    assert not (vault.parent / "x.md").exists()
+    assert not (vault / "x.md").exists()
+    assert not (sessions_dir / "x.md").exists()
+    assert not any(sessions_dir.glob("*02-30*"))
+    assert list(sessions_dir.glob("*.md")) == [sessions_dir / f"{today}.md"]
+
+    conn = sm.connect_db(vault)
+    rows = conn.execute(
+        "SELECT theme, session_date FROM signals WHERE theme IN (?, ?)",
+        ("Traversal date theme", "Invalid calendar date theme"),
+    ).fetchall()
+    conn.close()
+    assert {row["theme"]: row["session_date"] for row in rows} == {
+        "Traversal date theme": today,
+        "Invalid calendar date theme": today,
+    }
 
 
 def test_pii_redaction_emails_phones_ssns():

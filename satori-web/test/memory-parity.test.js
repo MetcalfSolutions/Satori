@@ -14,7 +14,7 @@ import {
   submitPrompt,
   tempDir,
 } from "./helpers.js";
-import { classifyThemeMovement } from "../src/vault.js";
+import { classifyThemeMovement, resolveSessionDate } from "../src/vault.js";
 
 /** A valid data-only continuity note, as export-note produces. */
 const sampleNote = [
@@ -54,6 +54,24 @@ test("theme movement classification matches the engine's deterministic rules", (
   // Dormancy outranks everything, present or historical.
   assert.equal(classifyThemeMovement("pattern", 5, 60), "dormant");
   assert.equal(classifyThemeMovement("dream", 1, 61), "dormant");
+});
+
+test("session_date resolution matches the engine: default today, keep past, clamp future", () => {
+  const today = "2026-12-02";
+  assert.deepEqual(resolveSessionDate(undefined, today), { session_date: today, date_clamped: false });
+  assert.deepEqual(resolveSessionDate("", today), { session_date: today, date_clamped: false });
+  assert.deepEqual(resolveSessionDate("2026-11-20", today), {
+    session_date: "2026-11-20",
+    date_clamped: false,
+  });
+  assert.deepEqual(resolveSessionDate(today, today), { session_date: today, date_clamped: false });
+  assert.deepEqual(resolveSessionDate("2027-01-15", today), {
+    session_date: today,
+    date_clamped: true,
+  });
+  // Non-ISO / path traversal and invalid calendar dates resolve to server today.
+  assert.deepEqual(resolveSessionDate("../../x", today), { session_date: today, date_clamped: false });
+  assert.deepEqual(resolveSessionDate("2026-02-30", today), { session_date: today, date_clamped: false });
 });
 
 /* ---------- The model-facing vault tools ---------- */
