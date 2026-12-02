@@ -219,7 +219,17 @@ test('onboard rejects an invalid region with a non-zero exit and lists valid reg
 test('onboard --non-interactive without --region defaults to GLOBAL directories', () => {
   const res = runCli(['onboard', '--non-interactive']);
   assert.strictEqual(res.status, 0, `stderr: ${res.stderr}`);
-  assert.ok(res.stdout.includes('findahelpline.com'), 'GLOBAL fallback must surface the international directory');
+  const allowedHosts = new Set(['findahelpline.com', 'www.findahelpline.com']);
+  const urlCandidates = res.stdout.match(/https?:\/\/[^\s)]+/g) || [];
+  const hasAllowedHelplineHost = urlCandidates.some((candidate) => {
+    try {
+      const hostname = new URL(candidate).hostname.toLowerCase();
+      return allowedHosts.has(hostname);
+    } catch {
+      return false;
+    }
+  });
+  assert.ok(hasAllowedHelplineHost, 'GLOBAL fallback must surface the international directory host');
   assert.ok(/GLOBAL/i.test(res.stdout));
 });
 
