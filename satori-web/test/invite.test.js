@@ -1,46 +1,63 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
-import {
-  createInviteGate,
-  isLoopbackBind,
-  requestIp,
-  signupPolicy,
-} from "../src/invite.js";
+import { openAuth, requestIp } from "../src/auth.js";
 import { parseInviteCodes, readConfig } from "../src/config.js";
 import { bootTestServer, tempDbPath } from "./helpers.js";
 
-/* ---------- Policy classification (pure) ---------- */
+/** Opens a throwaway auth database so policy and the invite gate are observed through it. */
+function withAuth(config, fn) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "satoriweb-auth-"));
+  const auth = openAuth({
+    dataDir,
+    bind: config.bind,
+    inviteCodes: config.inviteCodes ?? [],
+    allowOpenSignup: config.allowOpenSignup === true,
+    maxFailedAttempts: config.maxFailedAttempts,
+    windowMs: config.windowMs,
+  });
+  try {
+    return fn(auth);
+  } finally {
+    auth.close();
+  }
+}
 
-test("loopback binds classify as loopback, everything else does not", () => {
+/* ---------- Policy classification ---------- */
+
+test("loopback binds stay open and every other bind stays closed", () => {
   for (const bind of ["127.0.0.1", "127.0.0.2", "localhost", "LOCALHOST", "::1", "::ffff:127.0.0.1"]) {
-    assert.ok(isLoopbackBind(bind), `expected ${bind} to be loopback`);
+    withAuth({ bind }, (auth) => {
+      assert.equal(auth.policy.mode, "open", `expected ${bind} to be open`);
+      assert.equal(auth.policy.inviteRequired, false);
+    });
   }
   for (const bind of ["0.0.0.0", "192.168.1.20", "192.0.2.10", "tailscale-host", "::"]) {
-    assert.ok(!isLoopbackBind(bind), `expected ${bind} to be non-loopback`);
+    withAuth({ bind }, (auth) => {
+      assert.equal(auth.policy.mode, "closed", `expected ${bind} to be closed`);
+      assert.equal(auth.policy.inviteRequired, true);
+    });
   }
 });
 
 test("signup policy is fail-closed on non-loopback without codes or opt-in", () => {
-  // Loopback dev runs stay open.
-  assert.deepEqual(signupPolicy({ bind: "127.0.0.1", inviteCodes: [] }), {
-    mode: "open",
-    inviteRequired: false,
+  withAuth({ bind: "127.0.0.1" }, (auth) => {
+    assert.deepEqual(auth.policy, { mode: "open", inviteRequired: false });
   });
-  // Any non-loopback bind without a code and without the explicit opt-in is
-  // closed: registration refuses new accounts outright.
-  const closed = signupPolicy({ bind: "192.0.2.10", inviteCodes: [] });
-  assert.equal(closed.mode, "closed");
-  assert.equal(closed.inviteRequired, true);
-  // The explicit opt-in reopens it.
-  assert.equal(
-    signupPolicy({ bind: "192.0.2.10", inviteCodes: [], allowOpenSignup: true }).mode,
-    "open",
-  );
-  // A configured code always wins: the deployment is invite-gated.
-  const invited = signupPolicy({ bind: "0.0.0.0", inviteCodes: ["code"] });
-  assert.equal(invited.mode, "invite");
-  assert.equal(invited.inviteRequired, true);
+  withAuth({ bind: "192.0.2.10" }, (auth) => {
+    assert.equal(auth.policy.mode, "closed");
+    assert.equal(auth.policy.inviteRequired, true);
+  });
+  withAuth({ bind: "192.0.2.10", allowOpenSignup: true }, (auth) => {
+    assert.equal(auth.policy.mode, "open");
+  });
+  withAuth({ bind: "0.0.0.0", inviteCodes: ["code"] }, (auth) => {
+    assert.equal(auth.policy.mode, "invite");
+    assert.equal(auth.policy.inviteRequired, true);
+  });
 });
 
 test("readConfig parses invite codes (single and comma-separated) and the open-signup opt-in", () => {
@@ -63,47 +80,50 @@ test("parseInviteCodes drops empty entries and trims whitespace", () => {
 /* ---------- The gate itself (pure) ---------- */
 
 test("the gate verifies codes timing-safely and refuses the wrong ones", () => {
-  const gate = createInviteGate({
-    bind: "0.0.0.0",
-    inviteCodes: ["first-code", "second-code"],
-  });
-  assert.equal(gate.policy.mode, "invite");
-  assert.ok(gate.checkRegistration({ ip: "10.0.0.1", inviteCode: "first-code" }).ok);
-  assert.ok(gate.checkRegistration({ ip: "10.0.0.1", inviteCode: "second-code" }).ok);
-  // A missing or wrong code is a 403, never a 500.
-  for (const bad of [undefined, "", "wrong", "FIRST-CODE"]) {
-    const outcome = gate.checkRegistration({ ip: "10.0.0.1", inviteCode: bad });
-    assert.equal(outcome.ok, false, `expected refusal for ${JSON.stringify(bad)}`);
-    assert.equal(outcome.status, 403);
-  }
+  withAuth(
+    { bind: "0.0.0.0", inviteCodes: ["first-code", "second-code"] },
+    (auth) => {
+      assert.equal(auth.policy.mode, "invite");
+      assert.ok(auth.checkRegistration({ ip: "10.0.0.1", inviteCode: "first-code" }).ok);
+      assert.ok(auth.checkRegistration({ ip: "10.0.0.1", inviteCode: "second-code" }).ok);
+      for (const bad of [undefined, "", "wrong", "FIRST-CODE"]) {
+        const outcome = auth.checkRegistration({ ip: "10.0.0.1", inviteCode: bad });
+        assert.equal(outcome.ok, false, `expected refusal for ${JSON.stringify(bad)}`);
+        assert.equal(outcome.status, 403);
+      }
+    },
+  );
 });
 
 test("a source past its failed-attempt budget is refused even with the right code", () => {
-  const gate = createInviteGate({
-    bind: "0.0.0.0",
-    inviteCodes: ["the-code"],
-    maxFailedAttempts: 3,
-    windowMs: 60 * 60 * 1000,
-  });
-  for (let i = 0; i < 3; i += 1) {
-    assert.equal(gate.checkRegistration({ ip: "10.9.9.9", inviteCode: "nope" }).status, 403);
-  }
-  // The budget is spent: even the correct code is now a 429 for this source.
-  assert.deepEqual(gate.checkRegistration({ ip: "10.9.9.9", inviteCode: "the-code" }), {
-    ok: false,
-    status: 429,
-    error: "Too many failed attempts. Try again later.",
-  });
-  // Another source is unaffected.
-  assert.ok(gate.checkRegistration({ ip: "10.8.8.8", inviteCode: "the-code" }).ok);
+  withAuth(
+    {
+      bind: "0.0.0.0",
+      inviteCodes: ["the-code"],
+      maxFailedAttempts: 3,
+      windowMs: 60 * 60 * 1000,
+    },
+    (auth) => {
+      for (let i = 0; i < 3; i += 1) {
+        assert.equal(auth.checkRegistration({ ip: "10.9.9.9", inviteCode: "nope" }).status, 403);
+      }
+      assert.deepEqual(auth.checkRegistration({ ip: "10.9.9.9", inviteCode: "the-code" }), {
+        ok: false,
+        status: 429,
+        error: "Too many failed attempts. Try again later.",
+      });
+      assert.ok(auth.checkRegistration({ ip: "10.8.8.8", inviteCode: "the-code" }).ok);
+    },
+  );
 });
 
 test("the closed gate refuses every registration without counting codes", () => {
-  const gate = createInviteGate({ bind: "192.0.2.10", inviteCodes: [] });
-  assert.equal(gate.policy.mode, "closed");
-  const outcome = gate.checkRegistration({ ip: "10.0.0.1", inviteCode: "anything" });
-  assert.equal(outcome.ok, false);
-  assert.equal(outcome.status, 403);
+  withAuth({ bind: "192.0.2.10" }, (auth) => {
+    assert.equal(auth.policy.mode, "closed");
+    const outcome = auth.checkRegistration({ ip: "10.0.0.1", inviteCode: "anything" });
+    assert.equal(outcome.ok, false);
+    assert.equal(outcome.status, 403);
+  });
 });
 
 test("requestIp normalizes IPv4-mapped IPv6 remote addresses", () => {
