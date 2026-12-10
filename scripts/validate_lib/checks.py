@@ -11,6 +11,7 @@ import shutil
 from typing import Callable
 
 from validate_lib.context import CheckResult, ValidationContext
+from crisis_sync import check_crisis_parity
 
 LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 MD_LINK_PAT = re.compile(r"\[[^\]]+\]\(([^)#\s]+)")
@@ -268,6 +269,8 @@ def check_crisis_sources(ctx: ValidationContext) -> CheckResult:
                 f"Crisis verification failed in {ctx.rel(doc_path)}: "
                 f"missing verified tokens from crisis-sources.json: {missing}"
             )
+
+    errors.extend(check_crisis_parity(ctx.root, targets=ctx.contract.get("crisis_doc_targets", [])))
     return CheckResult.from_errors("crisis_sources", errors)
 
 

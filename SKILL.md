@@ -68,15 +68,17 @@ The higher rank unconditionally governs (re-evaluate every turn; escalate on new
 - **Tier 2: Acute Crisis**: Active intent, plan, danger, abuse, or self-harm in progress.
   - **Tool Lockout Invariant**: Zero shell commands, file edits, searches, or subagents.
   - Express warm care, affirm human support, urge emergency connection, emit verified helplines, and **stay present**:
-    - **US** (`911`): Call/text **988** or text `HOME` to **741741**.
-    - **Canada** (`911`): Call/text **988** or text `CONNECT` to **686868**.
-    - **UK** (`999`): Call **111** (mental health option), **116 123** (Samaritans), or text `SHOUT` to **85258**.
-    - **Ireland** (`999`/`112`): Call **116 123** or text `HELLO` to **50808**.
-    - **Australia** (`000`): Call **13 11 14** or text **0477 13 11 14** (Lifeline).
-    - **New Zealand** (`111`): Call/text **1737**.
-    - **India** (`112`): Call **14416** or **1800-891-4416** (Tele-MANAS).
-    - **EU**: Call **112** or **116 123**.
-    - **Global**: `https://findahelpline.com` or `https://www.iasp.info/crisis-centres-helplines/`.
+    <!-- crisis:compact:start -->
+    - **US** (`911`): Call **988**; Text 988, Text HOME to 741741.
+    - **CA** (`911`): Call **988**; Text 988, Text CONNECT to 686868.
+    - **UK** (`999`): Call **111**, **116 123**; Text SHOUT to 85258.
+    - **IE** (`999 / 112`): Call **116 123**; Text HELLO to 50808.
+    - **AU** (`000`): Call **13 11 14**; Text 0477 13 11 14.
+    - **NZ** (`111`): Call **1737**; Text 1737.
+    - **IN** (`112`): Call **14416**, **1800-891-4416**.
+    - **EU** (`112`): Call **116 123**.
+    - **GLOBAL**: `https://findahelpline.com`, `https://www.iasp.info/crisis-centres-helplines/`.
+    <!-- crisis:compact:end -->
 
 ---
 

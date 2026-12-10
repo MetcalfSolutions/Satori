@@ -188,7 +188,6 @@ def test_validator_checks_reconciliation(tmp_path: pathlib.Path) -> None:
 
 def test_crisis_sources_uses_injected_today(tmp_path: pathlib.Path) -> None:
     root = _make_base_workspace(tmp_path)
-    _write_text(root / "SKILL.md", "Call 988 in US.\n")
     _write_json(
         root / "references" / "crisis-sources.json",
         {
@@ -197,11 +196,17 @@ def test_crisis_sources_uses_injected_today(tmp_path: pathlib.Path) -> None:
             "regions": [
                 {
                     "id": "US",
-                    "callLines": [{"name": "988 Lifeline", "last_verified": "2026-10-01"}],
+                    "name": "United States",
+                    "emergency": "911",
+                    "callLines": [{"name": "988 Lifeline", "number": "988", "availability": "24/7", "last_verified": "2026-10-01"}],
                     "textLines": [],
                 }
             ],
         },
+    )
+    _write_text(
+        root / "SKILL.md",
+        "<!-- crisis:compact:start -->\n- **US** (`911`): Call **988**.\n<!-- crisis:compact:end -->\n",
     )
     ctx_fresh = ValidationContext(root=root, today=dt.date(2026, 12, 10))
     assert check_crisis_sources(ctx_fresh).passed
@@ -210,6 +215,83 @@ def test_crisis_sources_uses_injected_today(tmp_path: pathlib.Path) -> None:
     res_stale = check_crisis_sources(ctx_stale)
     assert not res_stale.passed
     assert any("stale" in err.lower() for err in res_stale.errors)
+
+
+def test_crisis_sources_exact_parity_passes_after_sync_and_fails_on_drift(tmp_path: pathlib.Path) -> None:
+    import crisis_sync
+
+    root = _make_base_workspace(tmp_path)
+    contract_path = root / "contracts" / "repo-contract.json"
+    contract = json.loads(contract_path.read_text(encoding="utf-8"))
+    contract["crisis_doc_targets"] = ["SKILL.md", "references/clinical-spine.md"]
+    _write_json(contract_path, contract)
+
+    _write_json(
+        root / "references" / "crisis-sources.json",
+        {
+            "lastVerified": "2026-10-20",
+            "requiredTokensInDocs": ["988", "741741", "findahelpline.com"],
+            "regions": [
+                {
+                    "id": "US",
+                    "name": "United States",
+                    "emergency": "911",
+                    "callLines": [
+                        {
+                            "name": "988 Suicide & Crisis Lifeline",
+                            "number": "988",
+                            "availability": "24/7, free",
+                            "last_verified": "2026-10-20",
+                        }
+                    ],
+                    "textLines": [
+                        {
+                            "name": "Crisis Text Line (US)",
+                            "number": "741741",
+                            "instruction": "Text HOME to 741741",
+                            "last_verified": "2026-10-20",
+                        }
+                    ],
+                },
+                {
+                    "id": "GLOBAL",
+                    "name": "Global & International Directories",
+                    "emergency": "Local Emergency Services",
+                    "callLines": [],
+                    "textLines": [],
+                    "directories": ["https://findahelpline.com"],
+                },
+            ],
+        },
+    )
+    _write_text(
+        root / "SKILL.md",
+        "Header\n    <!-- crisis:compact:start -->\nstale\n    <!-- crisis:compact:end -->\nFooter\n",
+    )
+    _write_text(
+        root / "references" / "clinical-spine.md",
+        "Header\n   <!-- crisis:full:start -->\nstale\n   <!-- crisis:full:end -->\nFooter\n",
+    )
+
+    changed = crisis_sync.sync_crisis_targets(root, write=True)
+    assert set(changed) == {"SKILL.md", "references/clinical-spine.md"}
+
+    ctx = ValidationContext(root=root, today=dt.date(2026, 12, 10))
+    res_ok = check_crisis_sources(ctx)
+    assert res_ok.passed, res_ok.errors
+
+    # Manual edit inside rendered block causes exact-parity failure
+    skill_text = (root / "SKILL.md").read_text(encoding="utf-8")
+    _write_text(root / "SKILL.md", skill_text.replace("Text HOME to 741741", "Text HOME to 741741 "))
+    res_drift = check_crisis_sources(ctx)
+    assert not res_drift.passed
+    assert any("parity" in err.lower() or "drift" in err.lower() for err in res_drift.errors)
+
+    # Removing markers also fails validation
+    _write_text(root / "SKILL.md", "Call 988 or 741741 or https://findahelpline.com\n")
+    res_no_markers = check_crisis_sources(ctx)
+    assert not res_no_markers.passed
+    assert any("marker" in err.lower() for err in res_no_markers.errors)
 
 
 def test_ecosystem_parser_uses_injected_subprocess_runner(tmp_path: pathlib.Path) -> None:
