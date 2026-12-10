@@ -974,10 +974,15 @@ def test_declarative_vault_contract_and_golden_fixtures(tmp_path):
         assert conn.execute("PRAGMA user_version;").fetchone()[0] == golden["schema_assertions"]["user_version"]
         conn.close()
 
+        server_today = sm.dt.date.today().isoformat()
         last_id = None
         for step in seq["steps"]:
             if step["action"] == "log_signal":
-                res = vault_obj.log_signal(**step["args"])
+                call_args = {
+                    k: (server_today if v == "$TODAY" else v)
+                    for k, v in step["args"].items()
+                }
+                res = vault_obj.log_signal(**call_args)
                 last_id = res["id"]
             elif step["action"] == "forget_last":
                 assert last_id is not None
@@ -986,7 +991,10 @@ def test_declarative_vault_contract_and_golden_fixtures(tmp_path):
                 raise AssertionError(f"Unknown golden action: {step['action']}")
 
             for k, expected_val in step["expect"].items():
-                assert res[k] == expected_val, f"{seq['name']} step {step}: {k}={res.get(k)!r} != {expected_val!r}"
+                resolved_expected = server_today if expected_val == "$TODAY" else expected_val
+                assert res[k] == resolved_expected, f"{seq['name']} step {step}: {k}={res.get(k)!r} != {resolved_expected!r}"
+            for k in step.get("expect_absent", []):
+                assert k not in res, f"{seq['name']} step {step}: expected {k!r} to be absent, got {res.get(k)!r}"
 
             conn = sm.connect_db(v)
             for table_name, expected_cnt in step["expect_counts"].items():
@@ -1138,5 +1146,64 @@ def test_cli_v1_vault_allows_readonly_with_flag_and_blocks_writes(tmp_path, caps
         assert err["error"] == "migration_required"
         assert err["migration_required"] is True
         assert "migrate-schema" in err["message"]
+
+
+def test_session_date_default_and_future_clamping(tmp_path):
+    v = tmp_path / "date-clamp"
+    vault_obj = sm.Vault(v)
+    vault_obj.init(allow_synced=True)
+    server_today = sm.dt.date.today().isoformat()
+    future_date = (sm.dt.date.today() + sm.dt.timedelta(days=30)).isoformat()
+
+    # Omitted session_date defaults to serverToday without date_clamped
+    omitted = vault_obj.log_signal(
+        theme="omitted date theme",
+        layer="signal",
+        summary="No session_date passed.",
+    )
+    assert omitted["session_date"] == server_today
+    assert "date_clamped" not in omitted
+
+    # Valid past date passes through unchanged without date_clamped
+    past = vault_obj.log_signal(
+        theme="past date theme",
+        layer="signal",
+        summary="Backdated observation.",
+        session_date="2020-01-15",
+    )
+    assert past["session_date"] == "2020-01-15"
+    assert "date_clamped" not in past
+
+    # Current date passes through unchanged without date_clamped
+    current = vault_obj.log_signal(
+        theme="today date theme",
+        layer="signal",
+        summary="Same-day observation.",
+        session_date=server_today,
+    )
+    assert current["session_date"] == server_today
+    assert "date_clamped" not in current
+
+    # Future date clamps to serverToday with date_clamped: True
+    future = vault_obj.log_signal(
+        theme="future date theme",
+        layer="signal",
+        summary="Model-fabricated future date.",
+        session_date=future_date,
+    )
+    assert future["session_date"] == server_today
+    assert future["date_clamped"] is True
+    assert (v / "sessions" / f"{server_today}.md").exists()
+    assert not (v / "sessions" / f"{future_date}.md").exists()
+
+    # Invalid session_date format is rejected
+    with pytest.raises(ValueError):
+        vault_obj.log_signal(
+            theme="bad date theme",
+            layer="signal",
+            summary="Malformed date.",
+            session_date="not-a-date",
+        )
+
 
 

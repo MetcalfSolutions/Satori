@@ -567,11 +567,15 @@ test("declarative vault contract and golden fixtures match Node vault runtime", 
     assert.equal(dbInit.prepare("PRAGMA user_version;").get().user_version, golden.schema_assertions.user_version);
     dbInit.close();
 
+    const serverToday = new Date().toISOString().slice(0, 10);
     let lastId = null;
     for (const step of seq.steps) {
       let res;
       if (step.action === "log_signal") {
-        const outcome = logSignal(vaultDir, step.args);
+        const callArgs = Object.fromEntries(
+          Object.entries(step.args).map(([k, v]) => [k, v === "$TODAY" ? serverToday : v]),
+        );
+        const outcome = logSignal(vaultDir, callArgs);
         assert.equal(outcome.error, undefined);
         res = outcome.payload;
         lastId = res.id;
@@ -585,7 +589,11 @@ test("declarative vault contract and golden fixtures match Node vault runtime", 
       }
 
       for (const [k, expectedVal] of Object.entries(step.expect)) {
-        assert.equal(res[k], expectedVal, `${seq.name} ${k}: ${res[k]} !== ${expectedVal}`);
+        const resolvedExpected = expectedVal === "$TODAY" ? serverToday : expectedVal;
+        assert.equal(res[k], resolvedExpected, `${seq.name} ${k}: ${res[k]} !== ${resolvedExpected}`);
+      }
+      for (const k of step.expect_absent ?? []) {
+        assert.equal(res[k], undefined, `${seq.name} expected ${k} to be absent`);
       }
 
       const db = connectDb(vaultDir);
@@ -669,4 +677,62 @@ test("SatoriWeb auto-migrates v1 vault with 0600 .bak backup on first open and i
   assert.equal(repeat.migrated, false);
   const filesAfter = await fs.readdir(vaultDir);
   assert.equal(filesAfter.filter((f) => f.startsWith("index.db.") && f.endsWith(".bak")).length, 1);
+});
+
+test("logSignal defaults omitted session_date to server today and clamps future dates", async () => {
+  const vaultDir = path.join(await tempDir(), "node-date-clamp");
+  ensureVault(vaultDir);
+  const serverToday = new Date().toISOString().slice(0, 10);
+  const futureDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+  const omitted = logSignal(vaultDir, {
+    theme: "omitted date theme",
+    layer: "signal",
+    summary: "No session_date passed.",
+  });
+  assert.equal(omitted.error, undefined);
+  assert.equal(omitted.payload.session_date, serverToday);
+  assert.equal(omitted.payload.date_clamped, undefined);
+
+  const past = logSignal(vaultDir, {
+    theme: "past date theme",
+    layer: "signal",
+    summary: "Backdated observation.",
+    session_date: "2020-01-15",
+  });
+  assert.equal(past.error, undefined);
+  assert.equal(past.payload.session_date, "2020-01-15");
+  assert.equal(past.payload.date_clamped, undefined);
+
+  const current = logSignal(vaultDir, {
+    theme: "today date theme",
+    layer: "signal",
+    summary: "Same-day observation.",
+    session_date: serverToday,
+  });
+  assert.equal(current.error, undefined);
+  assert.equal(current.payload.session_date, serverToday);
+  assert.equal(current.payload.date_clamped, undefined);
+
+  const future = logSignal(vaultDir, {
+    theme: "future date theme",
+    layer: "signal",
+    summary: "Model-fabricated future date.",
+    session_date: futureDate,
+  });
+  assert.equal(future.error, undefined);
+  assert.equal(future.payload.session_date, serverToday);
+  assert.equal(future.payload.date_clamped, true);
+
+  const sessions = await fs.readdir(path.join(vaultDir, "sessions"));
+  assert.ok(sessions.includes(`${serverToday}.md`));
+  assert.ok(!sessions.includes(`${futureDate}.md`));
+
+  const invalid = logSignal(vaultDir, {
+    theme: "bad date theme",
+    layer: "signal",
+    summary: "Malformed date.",
+    session_date: "not-a-date",
+  });
+  assert.ok(typeof invalid.error === "string" && invalid.error.length > 0);
 });
