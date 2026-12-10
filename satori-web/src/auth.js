@@ -11,7 +11,8 @@ import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from
  * PINs are stored only as a random salt and an scrypt hash. Sessions stay
  * stateless HMAC cookies keyed by a `session-secret` file in the same
  * directory, so existing `satoriweb_session` cookies survive restarts and the
- * one-time migration off `users.json`.
+ * one-time migration off `users.json`. Conversation rows also keep the
+ * generated `auto_title` and the vault mtime last seen by a submit.
  */
 
 const AUTH_DB_FILE = "auth.sqlite";
@@ -318,15 +319,34 @@ function ensureSchema(db) {
     CREATE TABLE IF NOT EXISTS conversations (
       id INTEGER PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id),
-      title TEXT
+      title TEXT,
+      auto_title TEXT,
+      last_vault_mtime_ms INTEGER
     );
     CREATE INDEX IF NOT EXISTS conversations_user_id ON conversations(user_id);
   `);
+  ensureConversationColumns(db);
   const version = db.prepare("PRAGMA user_version").get().user_version;
   if (version === 0) {
     db.exec("PRAGMA user_version = 1");
   } else if (version !== 1) {
     throw new Error(`Refusing to boot: auth.sqlite has user_version ${version}, expected 1`);
+  }
+}
+
+/**
+ * Adds conversation columns introduced after the first `user_version = 1`
+ * databases. Existing files keep that version; the new columns are nullable.
+ */
+function ensureConversationColumns(db) {
+  const names = new Set(
+    db.prepare("PRAGMA table_info(conversations)").all().map((column) => column.name),
+  );
+  if (!names.has("auto_title")) {
+    db.exec("ALTER TABLE conversations ADD COLUMN auto_title TEXT");
+  }
+  if (!names.has("last_vault_mtime_ms")) {
+    db.exec("ALTER TABLE conversations ADD COLUMN last_vault_mtime_ms INTEGER");
   }
 }
 
@@ -421,6 +441,16 @@ function conversationId(value) {
   return id;
 }
 
+function presentConversation(row) {
+  if (!row) return null;
+  return {
+    id: Number(row.id),
+    title: row.title ?? null,
+    autoTitle: row.auto_title ?? null,
+    lastVaultMtimeMs: row.last_vault_mtime_ms == null ? null : Number(row.last_vault_mtime_ms),
+  };
+}
+
 /**
  * Opens the auth database in `dataDir`, migrating a legacy `users.json` once.
  * Caller must `close()` the handle. Boot throws on corrupt legacy JSON.
@@ -470,6 +500,19 @@ export function openAuth(options) {
     "SELECT id FROM conversations WHERE user_id = ? AND id >= 1 ORDER BY id DESC",
   );
   const titleStmt = db.prepare("SELECT title FROM conversations WHERE id = ?");
+  const conversationRowStmt = db.prepare(
+    "SELECT id, title, auto_title, last_vault_mtime_ms FROM conversations WHERE id = ?",
+  );
+  const conversationRowsStmt = db.prepare(
+    `SELECT id, title, auto_title, last_vault_mtime_ms
+     FROM conversations WHERE user_id = ? AND id >= 1 ORDER BY id DESC`,
+  );
+  const setAutoTitleStmt = db.prepare(
+    "UPDATE conversations SET auto_title = ? WHERE id = ? AND user_id = ? AND auto_title IS NULL",
+  );
+  const setVaultMtimeStmt = db.prepare(
+    "UPDATE conversations SET last_vault_mtime_ms = ? WHERE id = ? AND user_id = ?",
+  );
   const renameStmt = db.prepare("UPDATE conversations SET title = ? WHERE id = ? AND user_id = ?");
   const deleteStmt = db.prepare("DELETE FROM conversations WHERE id = ? AND user_id = ?");
   const ownerStmt = db.prepare("SELECT user_id FROM conversations WHERE id = ?");
@@ -548,6 +591,30 @@ export function openAuth(options) {
       if (id === null) return null;
       const row = titleStmt.get(id);
       return row?.title ?? null;
+    },
+
+    conversationRow(conversationIdValue) {
+      const id = conversationId(conversationIdValue);
+      if (id === null) return null;
+      return presentConversation(conversationRowStmt.get(id));
+    },
+
+    conversationRows(userId) {
+      return conversationRowsStmt.all(userId).map(presentConversation);
+    },
+
+    setAutoTitle(conversationIdValue, userId, autoTitle) {
+      const id = conversationId(conversationIdValue);
+      if (id === null || this.ownerOf(id) !== userId) return false;
+      const result = setAutoTitleStmt.run(autoTitle, id, userId);
+      return result.changes > 0;
+    },
+
+    setLastVaultMtimeMs(conversationIdValue, userId, mtimeMs) {
+      const id = conversationId(conversationIdValue);
+      if (id === null || this.ownerOf(id) !== userId) return false;
+      const result = setVaultMtimeStmt.run(mtimeMs, id, userId);
+      return result.changes > 0;
     },
 
     renameConversation(conversationIdValue, userId, title) {
