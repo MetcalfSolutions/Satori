@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 
@@ -25,6 +26,7 @@ import {
   ensureVault,
   forgetEntries,
   logSignal,
+  migrateSchema,
   sanitizeSummary,
 } from "../src/vault.js";
 
@@ -597,4 +599,74 @@ test("declarative vault contract and golden fixtures match Node vault runtime", 
       }
     }
   }
+});
+
+test("SatoriWeb auto-migrates v1 vault with 0600 .bak backup on first open and is idempotent", async () => {
+  const vaultDir = path.join(await tempDir(), "v1-auto-migrate");
+  await fs.mkdir(path.join(vaultDir, "sessions"), { recursive: true });
+  const dbPath = path.join(vaultDir, "index.db");
+
+  const v1 = new DatabaseSync(dbPath);
+  v1.exec(`
+    CREATE TABLE signals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      theme TEXT NOT NULL,
+      layer TEXT NOT NULL CHECK(layer IN ('signal', 'theme', 'pattern', 'dream')),
+      summary TEXT NOT NULL,
+      recurrence_count INTEGER NOT NULL DEFAULT 1,
+      session_date TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE VIRTUAL TABLE signals_fts USING fts5(theme, layer, summary, session_date);
+    INSERT INTO signals(id, theme, layer, summary, recurrence_count, session_date, updated_at)
+    VALUES (1, 'v1 boundary', 'pattern', 'Existing v1 pattern.', 3, '2026-01-01', '2026-01-01T00:00:00+00:00');
+    INSERT INTO signals_fts(rowid, theme, layer, summary, session_date)
+    VALUES (1, 'v1 boundary', 'pattern', 'Existing v1 pattern.', '2026-01-01');
+    PRAGMA user_version = 1;
+  `);
+  v1.close();
+
+  // First open via connectDb automatically creates 0600 .bak and upgrades to v2
+  const db = connectDb(vaultDir);
+  try {
+    assert.equal(db.prepare("PRAGMA user_version;").get().user_version, 2);
+    const preserved = db.prepare("SELECT id, theme, layer, summary, recurrence_count FROM signals WHERE id = 1").get();
+    assert.deepEqual({ ...preserved }, {
+      id: 1,
+      theme: "v1 boundary",
+      layer: "pattern",
+      summary: "Existing v1 pattern.",
+      recurrence_count: 3,
+    });
+    const hasEvents = db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='signal_events'")
+      .get();
+    assert.ok(hasEvents, "signal_events table should exist after auto-migration");
+  } finally {
+    db.close();
+  }
+
+  const files = await fs.readdir(vaultDir);
+  const baks = files.filter((f) => f.startsWith("index.db.") && f.endsWith(".bak"));
+  assert.equal(baks.length, 1);
+  const st = await fs.stat(path.join(vaultDir, baks[0]));
+  assert.equal(st.mode & 0o777, 0o600);
+
+  // Graduation layer write now works on migrated vault
+  const grad = logSignal(vaultDir, {
+    theme: "graduated arc",
+    layer: "graduation",
+    summary: "Autonomy milestone reached.",
+    session_date: "2026-01-20",
+    idempotency_key: "node-mig-1",
+  });
+  assert.equal(grad.error, undefined);
+  assert.equal(grad.payload.layer, "graduation");
+
+  // Repeated migration is an idempotent no-op with no extra .bak
+  const repeat = migrateSchema(vaultDir);
+  assert.equal(repeat.status, "already_v2");
+  assert.equal(repeat.migrated, false);
+  const filesAfter = await fs.readdir(vaultDir);
+  assert.equal(filesAfter.filter((f) => f.startsWith("index.db.") && f.endsWith(".bak")).length, 1);
 });

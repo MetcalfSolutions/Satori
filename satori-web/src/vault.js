@@ -236,6 +236,106 @@ function enforcePermissions(target, isDir = false) {
   }
 }
 
+/**
+ * Atomically upgrades a v1 vault (`PRAGMA user_version < 2`) to v2 after
+ * creating a timestamped `0600` `.bak` copy of `index.db`. Safe no-op on v2.
+ */
+export function migrateSchema(vaultDir) {
+  const dbPath = path.join(vaultDir, "index.db");
+  if (!fs.existsSync(dbPath)) {
+    return { status: "uninitialized", vault_dir: vaultDir, migrated: false };
+  }
+
+  let probe = new DatabaseSync(dbPath);
+  let userVersion = 0;
+  try {
+    const hasSignals = probe
+      .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='signals'")
+      .get();
+    if (!hasSignals) {
+      return { status: "uninitialized", vault_dir: vaultDir, migrated: false };
+    }
+    userVersion = Number(probe.prepare("PRAGMA user_version;").get().user_version);
+    if (userVersion >= SCHEMA_VERSION) {
+      return {
+        status: "already_v2",
+        vault_dir: vaultDir,
+        schema_version: userVersion,
+        migrated: false,
+        backup_path: null,
+      };
+    }
+  } finally {
+    probe.close();
+  }
+
+  const microSuffix = String(process.hrtime.bigint() % 1000000n).padStart(6, "0");
+  const stamp = `${new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "")}${microSuffix}Z`;
+  const backupPath = path.join(vaultDir, `index.db.${stamp}.bak`);
+  fs.copyFileSync(dbPath, backupPath);
+  enforcePermissions(backupPath, false);
+
+  const db = new DatabaseSync(dbPath);
+  db.exec("PRAGMA secure_delete = ON;");
+  db.exec("PRAGMA foreign_keys = ON;");
+  let signalsPreserved = 0;
+  try {
+    db.exec("BEGIN IMMEDIATE;");
+    db.exec(`
+      CREATE TABLE signals_v2 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        theme TEXT NOT NULL,
+        layer TEXT NOT NULL CHECK(layer IN ('signal', 'theme', 'pattern', 'dream', 'graduation')),
+        summary TEXT NOT NULL,
+        recurrence_count INTEGER NOT NULL DEFAULT 1,
+        session_date TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      INSERT INTO signals_v2 (id, theme, layer, summary, recurrence_count, session_date, updated_at)
+      SELECT id, theme, layer, summary, recurrence_count, session_date, updated_at FROM signals;
+    `);
+    signalsPreserved = Number(db.prepare("SELECT COUNT(*) AS c FROM signals_v2").get().c);
+    db.exec(`
+      DROP TABLE signals;
+      ALTER TABLE signals_v2 RENAME TO signals;
+      CREATE VIRTUAL TABLE IF NOT EXISTS signals_fts USING fts5(
+        theme,
+        layer,
+        summary,
+        session_date
+      );
+      CREATE TABLE IF NOT EXISTS signal_events (
+        idempotency_key TEXT PRIMARY KEY,
+        signal_id INTEGER NOT NULL REFERENCES signals(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL
+      );
+      PRAGMA user_version = ${SCHEMA_VERSION};
+      COMMIT;
+    `);
+  } catch (err) {
+    try {
+      db.exec("ROLLBACK;");
+    } catch {
+      // Already rolled back or closed.
+    }
+    throw err;
+  } finally {
+    db.close();
+  }
+  enforcePermissions(dbPath, false);
+
+  return {
+    status: "migrated",
+    vault_dir: vaultDir,
+    from_version: userVersion,
+    to_version: SCHEMA_VERSION,
+    schema_version: SCHEMA_VERSION,
+    migrated: true,
+    backup_path: backupPath,
+    signals_preserved: signalsPreserved,
+  };
+}
+
 /** Opens (and ensures the v2 schema of) the vault's SQLite index. */
 export function connectDb(vaultDir) {
   const dbPath = path.join(vaultDir, "index.db");
@@ -245,6 +345,18 @@ export function connectDb(vaultDir) {
   const isFreshDb = db
     .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='signals'")
     .get() === undefined;
+  if (!isFreshDb) {
+    const userVersion = Number(db.prepare("PRAGMA user_version;").get().user_version);
+    if (userVersion < SCHEMA_VERSION) {
+      db.close();
+      migrateSchema(vaultDir);
+      const upgraded = new DatabaseSync(dbPath);
+      upgraded.exec("PRAGMA secure_delete = ON;");
+      upgraded.exec("PRAGMA foreign_keys = ON;");
+      enforcePermissions(dbPath, false);
+      return upgraded;
+    }
+  }
   db.exec(`
     CREATE TABLE IF NOT EXISTS signals (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
