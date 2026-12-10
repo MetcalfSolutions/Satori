@@ -3,6 +3,8 @@
     pi         `pi -p --model ... --mode json` (the original harness behaviour)
     openai     any OpenAI-compatible `/chat/completions` endpoint, hosted or local (env-gated)
     anthropic  Anthropic Messages API (env-gated)
+    gemini     Google Gemini `generateContent` API, `x-goog-api-key` header auth (env-gated);
+               `fallback_models` stays empty here so live evals never silently substitute
     mock       offline: fixture replay or built-in reference replies, zero API keys
 """
 
@@ -14,7 +16,7 @@ from typing import Any
 from ..paths import SKILL_PATH
 from .base import Backend, BackendConfigError
 
-BACKEND_NAMES = ("pi", "openai", "anthropic", "mock")
+BACKEND_NAMES = ("pi", "openai", "anthropic", "gemini", "mock")
 DEFAULT_PI_MODEL = "opencode-go/glm-5.3"
 
 
@@ -37,6 +39,10 @@ def create_backend(name: str, model: str, skill_path: pathlib.Path = SKILL_PATH,
         from .anthropic_messages import AnthropicBackend
 
         return AnthropicBackend(model=model, skill_path=skill_path)
+    if name == "gemini":
+        from .gemini_generate import GeminiBackend
+
+        return GeminiBackend(model=model, skill_path=skill_path)
     if name == "mock":
         from .mock import MockBackend
 

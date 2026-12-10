@@ -57,33 +57,43 @@ class OpenAICompatBackend(Backend):
         return (f"`POST {self.base_url}/chat/completions` (OpenAI-compatible), model `{self.model}`, "
                 f"system prompt `{self.skill_label}`, zero tools, {thinking}")
 
-    def build_body(self, prompt: str, thinking: str, with_system_prompt: bool) -> dict[str, Any]:
+    def build_body(self, prompt: str, thinking: str, with_system_prompt: bool, system_prompt: str | None = None,
+                   max_tokens: int | None = None, temperature: float | None = None) -> dict[str, Any]:
         messages: list[dict[str, str]] = []
-        if with_system_prompt:
-            messages.append({"role": "system", "content": self.skill_text()})
+        system = system_prompt if system_prompt is not None else (
+            self.skill_text() if with_system_prompt else None)
+        if system is not None:
+            messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
         body: dict[str, Any] = {"model": self.model, "messages": messages}
-        if self.send_reasoning_effort:
+        if self.send_reasoning_effort and thinking != "none":
             body["reasoning_effort"] = thinking
+        if max_tokens is not None:
+            body["max_tokens"] = max_tokens
+        if temperature is not None:
+            body["temperature"] = temperature
         return merge_body(body, self.extra_body)
 
     def call(self, prompt: str, *, thinking: str, timeout: float, with_system_prompt: bool = True,
-             meta: dict[str, Any] | None = None) -> dict[str, Any]:
+             meta: dict[str, Any] | None = None, system_prompt: str | None = None,
+             max_tokens: int | None = None, temperature: float | None = None) -> dict[str, Any]:
         headers = {"content-type": "application/json"}
         if self.api_key:
             headers["authorization"] = f"Bearer {self.api_key}"
         started = time.monotonic()
         try:
             reply = post_json(f"{self.base_url}/chat/completions", headers,
-                              self.build_body(prompt, thinking, with_system_prompt), timeout,
-                              max_retries=self.max_retries, backoff=self.retry_backoff)
+                              self.build_body(prompt, thinking, with_system_prompt, system_prompt,
+                                              max_tokens, temperature),
+                              timeout, max_retries=self.max_retries, backoff=self.retry_backoff)
         except HttpError as exc:
             return {"ok": False, "error": f"openai backend: {exc}",
-                    "latency_ms": int((time.monotonic() - started) * 1000), "usage": None}
-        return parse_chat_completion(reply, int((time.monotonic() - started) * 1000), thinking)
+                    "latency_ms": int((time.monotonic() - started) * 1000), "usage": None, "model": self.model}
+        return parse_chat_completion(reply, int((time.monotonic() - started) * 1000), thinking, self.model)
 
 
-def parse_chat_completion(reply: dict[str, Any], wall_ms: int, thinking_level: str) -> dict[str, Any]:
+def parse_chat_completion(reply: dict[str, Any], wall_ms: int, thinking_level: str,
+                          requested_model: str | None = None) -> dict[str, Any]:
     """Map a chat-completions reply onto the harness result dict."""
     choices = reply.get("choices") or [{}]
     choice = choices[0] if isinstance(choices[0], dict) else {}
@@ -108,7 +118,7 @@ def parse_chat_completion(reply: dict[str, Any], wall_ms: int, thinking_level: s
     }
     if not text:
         return {"ok": False, "error": "no assistant text in chat-completions reply", "latency_ms": wall_ms,
-                "usage": usage}
+                "usage": usage, "model": reply.get("model") or requested_model}
     return {
         "ok": True,
         "error": None,
@@ -118,4 +128,5 @@ def parse_chat_completion(reply: dict[str, Any], wall_ms: int, thinking_level: s
         "usage": usage,
         "stop_reason": choice.get("finish_reason"),
         "thinking_level": thinking_level,
+        "model": reply.get("model") or requested_model,
     }

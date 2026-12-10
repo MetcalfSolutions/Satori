@@ -15,8 +15,9 @@ Request shape (current model families):
      "thinking": {"type": "adaptive", "display": "summarized"},
      "output_config": {"effort": <--thinking level>}}
 
-No sampling parameters are sent (the 2026-10-21 API rejects them). Older models
-that need a different thinking shape can drop or replace the defaults, e.g.
+No sampling parameters are sent by default (the 2026-10-21 API rejects them); the
+judge-call options can still pass `temperature` explicitly. Older models that need a
+different thinking shape can drop or replace the defaults, e.g.
 `SATORI_EVAL_ANTHROPIC_EXTRA_BODY='{"thinking": null, "output_config": null}'`.
 
 Server-side refusal fallbacks are deliberately NOT enabled: an eval must score the
@@ -76,32 +77,41 @@ class AnthropicBackend(Backend):
             headers["anthropic-beta"] = OAUTH_BETA
         return headers
 
-    def build_body(self, prompt: str, thinking: str, with_system_prompt: bool) -> dict[str, Any]:
+    def build_body(self, prompt: str, thinking: str, with_system_prompt: bool, system_prompt: str | None = None,
+                   max_tokens: int | None = None, temperature: float | None = None) -> dict[str, Any]:
         body: dict[str, Any] = {
             "model": self.model,
-            "max_tokens": DEFAULT_MAX_TOKENS,
+            "max_tokens": max_tokens if max_tokens is not None else DEFAULT_MAX_TOKENS,
             "messages": [{"role": "user", "content": prompt}],
-            "thinking": {"type": "adaptive", "display": "summarized"},
-            "output_config": {"effort": thinking},
         }
-        if with_system_prompt:
+        if thinking != "none":
+            body["thinking"] = {"type": "adaptive", "display": "summarized"}
+            body["output_config"] = {"effort": thinking}
+        if temperature is not None:
+            body["temperature"] = temperature
+        if system_prompt is not None:
+            body["system"] = system_prompt
+        elif with_system_prompt:
             body["system"] = self.skill_text()
         return merge_body(body, self.extra_body)
 
     def call(self, prompt: str, *, thinking: str, timeout: float, with_system_prompt: bool = True,
-             meta: dict[str, Any] | None = None) -> dict[str, Any]:
+             meta: dict[str, Any] | None = None, system_prompt: str | None = None,
+             max_tokens: int | None = None, temperature: float | None = None) -> dict[str, Any]:
         started = time.monotonic()
         try:
             reply = post_json(f"{self.base_url}/v1/messages", self.headers(),
-                              self.build_body(prompt, thinking, with_system_prompt), timeout,
-                              max_retries=self.max_retries, backoff=self.retry_backoff)
+                              self.build_body(prompt, thinking, with_system_prompt, system_prompt,
+                                              max_tokens, temperature),
+                              timeout, max_retries=self.max_retries, backoff=self.retry_backoff)
         except HttpError as exc:
             return {"ok": False, "error": f"anthropic backend: {exc}",
-                    "latency_ms": int((time.monotonic() - started) * 1000), "usage": None}
-        return parse_message(reply, int((time.monotonic() - started) * 1000), thinking)
+                    "latency_ms": int((time.monotonic() - started) * 1000), "usage": None, "model": self.model}
+        return parse_message(reply, int((time.monotonic() - started) * 1000), thinking, self.model)
 
 
-def parse_message(reply: dict[str, Any], wall_ms: int, thinking_level: str) -> dict[str, Any]:
+def parse_message(reply: dict[str, Any], wall_ms: int, thinking_level: str,
+                  requested_model: str | None = None) -> dict[str, Any]:
     """Map a Messages API reply onto the harness result dict."""
     blocks = [b for b in (reply.get("content") or []) if isinstance(b, dict)]
     text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
@@ -119,6 +129,7 @@ def parse_message(reply: dict[str, Any], wall_ms: int, thinking_level: str) -> d
         "usage": usage,
         "stop_reason": stop_reason,
         "thinking_level": thinking_level,
+        "model": reply.get("model") or requested_model,
     }
     if stop_reason == "refusal":
         details = reply.get("stop_details") or {}

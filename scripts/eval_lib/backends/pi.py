@@ -47,10 +47,13 @@ class PiBackend(Backend):
                 f"--system-prompt {self.skill_label}`")
 
     def call(self, prompt: str, *, thinking: str, timeout: float, with_system_prompt: bool = True,
-             meta: dict[str, Any] | None = None) -> dict[str, Any]:
+             meta: dict[str, Any] | None = None, system_prompt: str | None = None,
+             max_tokens: int | None = None, temperature: float | None = None) -> dict[str, Any]:
         """Run one ephemeral pi call; parse the --mode json event stream.
 
-        Returns {ok, error, text, thinking, latency_ms, usage, stop_reason, raw_event_count}.
+        The judge-call options (`system_prompt`, `max_tokens`, `temperature`) are accepted
+        for seam parity and ignored: the pi CLI takes its prompt shape from its own flags.
+        Returns {ok, error, text, thinking, latency_ms, usage, stop_reason, model, raw_event_count}.
         """
         started = time.monotonic()
         try:
@@ -62,10 +65,11 @@ class PiBackend(Backend):
                 cwd=str(self.cwd),
             )
         except subprocess.TimeoutExpired:
-            return {"ok": False, "error": f"timeout after {timeout:.0f}s", "latency_ms": None, "usage": None}
+            return {"ok": False, "error": f"timeout after {timeout:.0f}s", "latency_ms": None,
+                    "usage": None, "model": self.model}
         except FileNotFoundError:
             return {"ok": False, "error": f"pi executable not found: {self.pi_bin!r} (install pi or pass --pi-bin)",
-                    "latency_ms": None, "usage": None}
+                    "latency_ms": None, "usage": None, "model": self.model}
         wall_ms = int((time.monotonic() - started) * 1000)
 
         if proc.returncode != 0:
@@ -74,8 +78,11 @@ class PiBackend(Backend):
                 "error": f"pi exit {proc.returncode}: {proc.stderr.strip()[:400]}",
                 "latency_ms": wall_ms,
                 "usage": None,
+                "model": self.model,
             }
-        return parse_pi_event_stream(proc.stdout, wall_ms)
+        result = parse_pi_event_stream(proc.stdout, wall_ms)
+        result["model"] = self.model
+        return result
 
 
 def parse_pi_event_stream(stdout: str, wall_ms: int) -> dict[str, Any]:
