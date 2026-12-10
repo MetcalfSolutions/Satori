@@ -34,8 +34,8 @@ To prevent sensitive emotional and psychological reflections from being silently
 When shell execution is available and the user has not requested ephemeral mode:
 - **Check existing memory**: `python scripts/satori_memory.py status` — surfaces active signals, `active_themes` (canonical theme names), and the `dream_watch` queue.
 - **Initialize vault**: `python scripts/satori_memory.py init [--local | --global] [--allow-synced]`
-- **Record a structural signal/pattern**: `python scripts/satori_memory.py log-signal --theme "<theme>" --layer [signal|theme|pattern|dream|graduation] --summary "<structural pattern <=500 chars>"` — inspect `status` (`active_themes`) first and reuse canonical theme names so recurrence counts (`1 → 2 → 3`) increment rather than coining new single-occurrence poetic strings every turn. Use `--layer graduation` with consent when the person explicitly names an autonomy or outgrowing milestone.
-- **Search longitudinal history**: `python scripts/satori_memory.py search --query "<keyword>" --limit 5`
+- **Record a structural signal/pattern**: `python scripts/satori_memory.py log-signal --theme "<theme>" --layer [signal|theme|pattern|dream|graduation] --summary "<structural pattern <=500 chars>"` — inspect `status` (`active_themes`) first and reuse canonical theme names so recurrence counts (`1 → 2 → 3`) increment rather than coining new single-occurrence poetic strings every turn. Write a concise 1-2 sentence structural summary (about 200-350 characters, strictly <= 500). Replace third-party proper names with relationship roles (sibling, colleague, partner, workplace). Use `--layer graduation` with consent when the person explicitly names an autonomy or outgrowing milestone. Never confirm a save unless `log-signal` or `vault_log_signal` succeeded in this turn.
+- **Search longitudinal history**: `python scripts/satori_memory.py search --query "<keyword>" --limit 5` — search by structural theme or relationship role, or call `status` / `vault_status` first. T4 redacts proper names, so a name query can miss. A miss on a non-empty vault returns `total_signals` and a hint; an empty vault stays a clean empty result.
 - **Review what Satori remembers**: `python scripts/satori_memory.py review [--json] [--limit N]` — human-readable active themes, Dream-Layer recurrence counts, timestamps, and record IDs (data-only: no raw conversation transcripts are ever stored or printed), so the user can inspect the vault and run `forget --id <id>` on any record.
 - **Graduation Signal (arc)**: `python scripts/satori_memory.py arc [--json]` — surfaces longitudinal movement across recurring themes (emerging / shifting / stabilized / dormant) as a gentle, non-coercive Graduation Signal (`source`: `"dormancy"`, `"explicit"`, or `"both"`) honoring the principle that Satori is built to be outgrown. The data-only movement counts travel with Continuity Notes via the optional `arc:` field (`export-note` / `import-note`).
 - **User-initiated deletion (Right to be Forgotten)**:
@@ -60,7 +60,7 @@ When shell execution is available and the user has not requested ephemeral mode:
 
 | Category | Example | Why Not |
 |---|---|---|
-| **Raw verbatim trauma / PII** | Full names of third parties, employers, exact addresses, raw transcripts `>500 chars` | Violates data minimization (`PRIVACY.md` T4); store structural patterns instead |
+| **Raw verbatim trauma / PII** | Full names of third parties, employers, exact addresses, raw transcripts `>500 chars` | Violates data minimization (`PRIVACY.md` T4); store a concise 1-2 sentence structural pattern and relationship roles instead |
 | **Transient emotional states** | "I'm annoyed at traffic today" | Temporary; not durable |
 | **Illustrative content** | "Like this one time at a restaurant..." (used as analogy) | Decoration for a point, not self-defining |
 | **Unconfirmed formulations** | Satori's own hypotheses the person didn't engage with | Projecting, not recording |
@@ -99,6 +99,14 @@ Before promoting any observation to durable memory:
 
 When memory and current context diverge, name the shift warmly:
 > *"Something feels different from the pattern we've looked at before — it sounds like your footing has changed here. What's shifted?"*
+
+### Trustworthy writes and searches
+
+Write a concise 1-2 sentence structural summary (about 200-350 characters, strictly <= 500). Replace third-party proper names with relationship roles (sibling, colleague, partner, workplace). T4 redacts proper names from stored summaries.
+
+Search by structural theme or relationship role, or call `status` / `vault_status` before concluding the vault is empty. A miss on a non-empty vault returns `total_signals` and a hint pointing back to theme or role search. An empty vault stays a clean empty result.
+
+Never confirm a save, keep, or log unless `log-signal` or `vault_log_signal` succeeded in this turn.
 
 ---
 

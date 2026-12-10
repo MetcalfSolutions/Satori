@@ -27,10 +27,12 @@ import {
   classifyThemeMovement,
   connectDb,
   ensureVault,
+  createVaultTools,
   forgetEntries,
   logSignal,
   migrateSchema,
   sanitizeSummary,
+  searchPayload,
   statusPayload,
 } from "../src/vault.js";
 
@@ -858,4 +860,92 @@ test("logSignal defaults omitted session_date to server today and clamps future 
     session_date: "not-a-date",
   });
   assert.ok(typeof invalid.error === "string" && invalid.error.length > 0);
+});
+
+test("memory instructions and tool schemas require concise summaries, role redaction, and no phantom save", async () => {
+  const instructions = await fs.readFile(
+    path.resolve(import.meta.dirname, "../../references/memory-system.md"),
+    "utf8",
+  );
+  for (const phrase of [
+    "1-2 sentence",
+    "200-350",
+    "relationship roles",
+    "proper names",
+    "Never confirm a save",
+    "succeeded in this turn",
+    "total_signals",
+    "vault_status",
+  ]) {
+    assert.ok(instructions.includes(phrase), phrase);
+    assert.ok(HOST_MEMORY_INSTRUCTIONS.includes(phrase), `host instructions missing ${phrase}`);
+  }
+
+  const tools = createVaultTools({ vaultRoot: "/tmp/unused-vault-root", userFor: () => null }).tools;
+  const logTool = tools.find((tool) => tool.name === "vault_log_signal");
+  const searchTool = tools.find((tool) => tool.name === "vault_search");
+  const logSchema = JSON.stringify({ description: logTool.description, parameters: logTool.parameters });
+  const searchSchema = JSON.stringify({ description: searchTool.description, parameters: searchTool.parameters });
+  for (const phrase of ["1-2 sentence", "200-350", "relationship roles", "proper names"]) {
+    assert.ok(logSchema.includes(phrase), `vault_log_signal missing ${phrase}`);
+  }
+  for (const phrase of ["proper names", "relationship role", "vault_status", "total_signals"]) {
+    assert.ok(searchSchema.includes(phrase), `vault_search missing ${phrase}`);
+  }
+});
+
+test("an over-500 summary error names the submitted length against the 500 cap", () => {
+  assert.throws(
+    () => sanitizeSummary("w".repeat(562)),
+    (err) => {
+      assert.equal(err instanceof Error, true);
+      assert.match(err.message, /562/);
+      assert.match(err.message, /500/);
+      assert.match(err.message, /1-2 sentence/);
+      assert.match(err.message, /200-350/);
+      return true;
+    },
+  );
+});
+
+test("a search miss on a populated vault reports total_signals and a theme/role hint", async () => {
+  const vaultDir = path.join(await tempDir(), "search-miss-populated");
+  ensureVault(vaultDir);
+  logSignal(vaultDir, {
+    theme: "Sibling distance",
+    layer: "signal",
+    summary: "Keeps a careful distance from a sibling.",
+  });
+  logSignal(vaultDir, {
+    theme: "Workplace strain",
+    layer: "theme",
+    summary: "Carries strain at the workplace without naming it.",
+  });
+
+  const miss = searchPayload(vaultDir, "Alice", 5);
+  assert.equal(miss.status, "ok");
+  assert.deepEqual(miss.results, []);
+  assert.equal(miss.total_signals, 2);
+  assert.equal(
+    miss.hint,
+    "0 matches for query; vault has 2 active signals — summaries redact proper names, " +
+      "call vault_status or search by structural theme/role",
+  );
+
+  const hit = searchPayload(vaultDir, "sibling", 5);
+  assert.equal(hit.results.length, 1);
+  assert.equal(hit.total_signals, undefined);
+  assert.equal(hit.hint, undefined);
+});
+
+test("a search miss on an empty vault stays a clean empty result", async () => {
+  const missing = searchPayload(path.join(await tempDir(), "search-missing"), "Alice", 5);
+  assert.deepEqual(missing, { status: "empty", results: [] });
+
+  const emptyDir = path.join(await tempDir(), "search-empty");
+  ensureVault(emptyDir);
+  const empty = searchPayload(emptyDir, "Alice", 5);
+  assert.deepEqual(empty.results, []);
+  assert.equal(empty.total_signals, undefined);
+  assert.equal(empty.hint, undefined);
 });

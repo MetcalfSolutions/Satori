@@ -494,7 +494,9 @@ export function sanitizeSummary(summary) {
   if (cleaned.length > MAX_SUMMARY_CHARS) {
     throw new Error(
       `Summary length (${cleaned.length} chars) exceeds the ${MAX_SUMMARY_CHARS}-character ` +
-        "structural abstraction limit (PRIVACY.md T4). Summarize the structural pattern " +
+        "structural abstraction limit (PRIVACY.md T4). " +
+        `Submitted ${cleaned.length} characters; must be <= ${MAX_SUMMARY_CHARS}. ` +
+        "Write a concise 1-2 sentence structural summary (about 200-350 characters) " +
         "instead of storing raw text.",
     );
   }
@@ -772,7 +774,7 @@ export function statusPayload(vaultDir) {
  * FTS5 search of the longitudinal history, as `satori_memory.py search`
  * does, with the engine's LIKE fallback for queries FTS5 cannot parse.
  */
-function searchPayload(vaultDir, query, limit) {
+export function searchPayload(vaultDir, query, limit) {
   const dbPath = path.join(vaultDir, "index.db");
   if (!fs.existsSync(dbPath)) {
     return { status: "empty", results: [] };
@@ -797,7 +799,17 @@ function searchPayload(vaultDir, query, limit) {
         )
         .all(like, like, limit);
     }
-    return { status: "ok", query, results: rows };
+    const payload = { status: "ok", query, results: rows };
+    if (rows.length === 0) {
+      const totalSignals = Number(db.prepare("SELECT COUNT(*) AS c FROM signals").get().c);
+      if (totalSignals > 0) {
+        payload.total_signals = totalSignals;
+        payload.hint =
+          `0 matches for query; vault has ${totalSignals} active signals — ` +
+          "summaries redact proper names, call vault_status or search by structural theme/role";
+      }
+    }
+    return payload;
   } finally {
     db.close();
   }
@@ -1189,6 +1201,8 @@ This host has no shell, so \`scripts/satori_memory.py\` is unavailable. The sign
 - \`vault_forget\` — delete a record by id (or matching theme/session) when the person asks, with secure deletion (\`forget --id <id>\`).
 
 Follow \`references/memory-system.md\` exactly: consult the vault when continuity matters, never announcing "accessing memory"; inspect \`vault_status\` (\`active_themes\`) before logging and reuse existing canonical theme names so \`Dream-Layer\` (\`1 → 2 → 3\`) and pattern recurrence counts increment rather than coining new single-occurrence poetic theme strings every turn; log \`layer: "graduation"\` with consent when the person explicitly names an autonomy or outgrowing milestone; write only with the person's consent — when they say "off the record" or "don't remember this", pass \`ephemeral: true\` so nothing is written, or do not call the tool at all; store structural patterns of at most 500 characters, never raw transcripts, third-party names, or unconsented disclosures.
+
+Write a concise 1-2 sentence structural summary (about 200-350 characters, strictly <= 500). Replace third-party proper names with relationship roles (sibling, colleague, partner, workplace). T4 redacts proper names, so search by structural theme or relationship role, or call \`vault_status\` first. A miss on a non-empty vault includes \`total_signals\` and a hint; an empty vault stays a clean empty result. Never confirm a save, keep, or log unless \`vault_log_signal\` succeeded in this turn.
 `;
 
 /**
@@ -1230,8 +1244,10 @@ export function createVaultTools({ vaultRoot, userFor }) {
       "a thread recurs so Dream-Layer (`1 -> 2 -> 3`) and pattern recurrence counts increment rather than " +
       "coining new single-occurrence poetic theme strings. The vault is this person's alone; there is no " +
       "way to write anywhere else. Consent-gated: when the person asks to stay off the record, pass " +
-      "ephemeral: true and nothing is written to disk. Summaries are structural patterns of at most 500 " +
-      "characters — never raw transcripts, third-party names, or unconsented disclosures.",
+      "ephemeral: true and nothing is written to disk. Write a concise 1-2 sentence structural summary " +
+      "(about 200-350 characters, strictly <= 500). Replace third-party proper names with relationship " +
+      "roles (sibling, colleague, partner, workplace). Never raw transcripts or unconsented disclosures. " +
+      "Never confirm a save unless this tool succeeded in this turn.",
     parameters: obj({
       theme: str({
         description:
@@ -1247,7 +1263,9 @@ export function createVaultTools({ vaultRoot, userFor }) {
       }),
       summary: str({
         description:
-          "The structural pattern, <=500 chars, e.g. 'Over-functioning to preserve peace in close bonds'.",
+          "Concise 1-2 sentence structural pattern (about 200-350 characters, strictly <= 500). " +
+          "Replace third-party proper names with relationship roles, " +
+          "e.g. 'Over-functioning to preserve peace with a sibling'.",
       }),
       ephemeral: opt(
         bool({
@@ -1287,9 +1305,15 @@ export function createVaultTools({ vaultRoot, userFor }) {
     description:
       "Search the signed-in person's longitudinal memory history, the equivalent of " +
       "`python scripts/satori_memory.py search --query \"<keyword>\" --limit 5`. Scoped to this " +
-      "person's vault only.",
+      "person's vault only. Search by structural theme or relationship role. T4 redacts proper names, " +
+      "so a name query can miss; a miss on a non-empty vault returns total_signals and a hint to call " +
+      "vault_status or search by theme or role. An empty vault stays a clean empty result.",
     parameters: obj({
-      query: str({ description: "Keyword or phrase to look for, e.g. 'armor'." }),
+      query: str({
+        description:
+          "Structural theme or relationship role, e.g. 'armor' or 'sibling'. Proper names are redacted; " +
+          "on a miss, call vault_status. A populated vault includes total_signals.",
+      }),
       limit: opt(int({ minimum: 1, maximum: 50, description: "Maximum results; default 5." })),
     }),
     replay: "safe",
