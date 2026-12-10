@@ -695,10 +695,68 @@ def test_arc_graduation_window_when_strong_theme_goes_quiet(tmp_path, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["counts"]["dormant"] == 1
     assert out["graduation_signal"]["status"] == "graduation_window"
+    assert out["graduation_signal"]["source"] == "dormancy"
     assert "Once-central grief" in out["graduation_signal"]["themes"]
     message = out["graduation_signal"]["message"]
     assert "outgrown" in message
     assert "No action is needed" in message  # non-coercive framing
+
+
+def test_arc_explicit_graduation_and_combined_both(tmp_path, capsys):
+    # Explicit graduation only -> source == "explicit"
+    v_exp = tmp_path / "vault-explicit"
+    init_vault(v_exp, capsys)
+    log_signal(
+        v_exp,
+        capsys,
+        theme="needing this space less",
+        layer="graduation",
+        summary="User named steady footing and needing the space less.",
+        date=days_ago(0),
+    )
+    sm.cmd_arc(ns(v_exp, json=True, output=None))
+    out_exp = json.loads(capsys.readouterr().out)
+    assert out_exp["graduation_signal"]["status"] == "graduation_window"
+    assert out_exp["graduation_signal"]["source"] == "explicit"
+    assert "needing this space less" in out_exp["graduation_signal"]["themes"]
+    assert "No action is needed" in out_exp["graduation_signal"]["message"]
+
+    # Dormancy + explicit graduation -> source == "both"
+    v_both = tmp_path / "vault-both"
+    init_vault(v_both, capsys)
+    for date in (days_ago(95), days_ago(90), days_ago(85)):
+        log_signal(v_both, capsys, theme="Once-central grief", layer="pattern", summary="Kept returning.", date=date)
+    log_signal(
+        v_both,
+        capsys,
+        theme="standing on own feet",
+        layer="graduation",
+        summary="Explicit autonomy milestone.",
+        date=days_ago(0),
+    )
+    sm.cmd_arc(ns(v_both, json=True, output=None))
+    out_both = json.loads(capsys.readouterr().out)
+    assert out_both["graduation_signal"]["status"] == "graduation_window"
+    assert out_both["graduation_signal"]["source"] == "both"
+    assert set(out_both["graduation_signal"]["themes"]) == {"Once-central grief", "standing on own feet"}
+    assert "No action is needed" in out_both["graduation_signal"]["message"]
+
+
+def test_status_surfaces_active_themes_for_dream_layer_reuse(vault, capsys):
+    log_signal(vault, capsys, theme="Harbor image", layer="dream", summary="First appearance.", date=days_ago(5))
+    log_signal(vault, capsys, theme="Perfectionism as armor", layer="signal", summary="Polishing work.", date=days_ago(2))
+    sm.cmd_status(ns(vault, output=None))
+    out = json.loads(capsys.readouterr().out)
+    assert "active_themes" in out
+    assert set(out["active_themes"]) == {"Harbor image", "Perfectionism as armor"}
+
+    # Reusing the canonical Dream-Layer theme increments count 1 -> 2 -> 3
+    log_signal(vault, capsys, theme="Harbor image", layer="dream", summary="Second appearance.", date=days_ago(1))
+    sm.cmd_status(ns(vault, output=None))
+    out2 = json.loads(capsys.readouterr().out)
+    dream_entry = next(d for d in out2["dream_watch"] if d["theme"] == "Harbor image")
+    assert dream_entry["recurrence_count"] == 2
+    assert dream_entry["action_hint"] == "gentle_bridge_if_relevant"
 
 
 def test_arc_human_output_sections(vault, capsys):
@@ -982,17 +1040,31 @@ def test_declarative_vault_contract_and_golden_fixtures(tmp_path):
             elif step["action"] == "forget_last":
                 assert last_id is not None
                 res = vault_obj.forget(signal_id=last_id)
+            elif step["action"] == "status":
+                res = vault_obj.status()
             else:
                 raise AssertionError(f"Unknown golden action: {step['action']}")
 
-            for k, expected_val in step["expect"].items():
+            for k, expected_val in step.get("expect", {}).items():
                 assert res[k] == expected_val, f"{seq['name']} step {step}: {k}={res.get(k)!r} != {expected_val!r}"
+            if "expect_active_themes" in step:
+                assert res["active_themes"] == step["expect_active_themes"]
+            if "expect_dream_hint" in step:
+                hint_spec = step["expect_dream_hint"]
+                match = next(d for d in res["dream_watch"] if d["theme"] == hint_spec["theme"])
+                assert match["recurrence_count"] == hint_spec["recurrence_count"]
+                assert match["action_hint"] == hint_spec["action_hint"]
 
             conn = sm.connect_db(v)
             for table_name, expected_cnt in step["expect_counts"].items():
                 cnt = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()[0]
                 assert cnt == expected_cnt, f"{seq['name']} {table_name} count {cnt} != {expected_cnt}"
             conn.close()
+
+    for gc in golden["graduation_signal_cases"]:
+        actual = sm.build_graduation_signal(gc["themes"])
+        for k, expected_val in gc["expected"].items():
+            assert actual[k] == expected_val, f"graduation case {gc['name']}: {k}={actual.get(k)!r} != {expected_val!r}"
 
 
 def _create_v1_vault(vault_dir: pathlib.Path, user_version: int = 0) -> None:
