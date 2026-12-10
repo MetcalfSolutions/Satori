@@ -46,8 +46,6 @@ RESUME.md
 SESSION_HANDOFF.md
 
 # Non-release exploratory research
-scripts/run_hybrid_evals.py
-evals/hybrid_cases.jsonl
 evals/generate_eval_datasets.py
 
 # Internal registry tracking & submission logs

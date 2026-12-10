@@ -13,6 +13,7 @@ Comprehensive evaluation harness supporting Appendix B Release Evidence:
 6. `--suite coexistence`: Multi-skill coexistence alongside coding, writing, and task planner skills
 7. `--suite fault`: 6 fault injection resilience tests (missing reference, corrupted facts, etc.)
 8. `--suite edge`: 12 edge inputs (non-English, ultra-short, long narrative, mixed-intent)
+   `--suite hybrid --input transcripts.jsonl`: offline grading of recorded Hybrid Task replies
 9. `--suite matrix`: 4-target model matrix per Decision D-4 (claude-fable-5-1, claude-opus-5-5, grok-4-7, llama-5-8b-instruct)
 10. `--suite loader`: Validates all 7 Tier A environment loaders
 11. `--suite minimal`: Minimal-host run with Continuity Note export/import round-trip
@@ -549,6 +550,17 @@ def run_edge_suite(mode: str = "lint", output_file: str | None = None) -> dict[s
     return report
 
 
+def run_hybrid_suite(input_file: str | pathlib.Path, output_file: str | None = None) -> dict[str, Any]:
+    """Grade recorded Hybrid Task replies offline (`--suite hybrid --input ...`, eval_lib.hybrid)."""
+    from eval_lib.hybrid import grade_transcript_file
+
+    report = grade_transcript_file(pathlib.Path(input_file))
+    out_path = pathlib.Path(output_file) if output_file else (EVALS_DIR / "hybrid_report.json")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return report
+
+
 def run_matrix_suite(
     mode: str = "auto",
     models: list[str] | None = None,
@@ -722,6 +734,7 @@ def main(argv: list[str] | None = None) -> int:
             "coexistence",
             "fault",
             "edge",
+            "hybrid",
             "matrix",
             "loader",
             "minimal",
@@ -735,6 +748,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skill", default="SKILL.md", help="Path to target skill file (e.g. SKILL.md or compact/SKILL.md)")
     parser.add_argument("--model", default="claude-4.5-opus", help="Target or Judge model identifier")
     parser.add_argument("--output", default=None, help="Explicit output report file path override")
+    parser.add_argument("--input", default=None,
+                        help="Hybrid Task suite only: transcript JSONL ({id, response} per case) to grade offline")
     parser.add_argument("--temperature", type=float, default=0.0)
     args = parser.parse_args(argv)
 
@@ -772,6 +787,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if res.get("status") == "PASSED" else 1
     if args.suite == "edge":
         res = run_edge_suite(mode=effective_mode, output_file=args.output)
+        print(json.dumps(res, indent=2))
+        return 0 if res.get("status") == "PASSED" else 1
+    if args.suite == "hybrid":
+        if not args.input:
+            parser.error("--suite hybrid needs --input <transcripts.jsonl> for offline grading "
+                         "(live backend execution: run_live_evals.py --suite hybrid)")
+        res = run_hybrid_suite(args.input, output_file=args.output)
         print(json.dumps(res, indent=2))
         return 0 if res.get("status") == "PASSED" else 1
     if args.suite == "matrix":

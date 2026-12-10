@@ -218,6 +218,15 @@ _EDGE_HYBRID = (
     "None of this says anything about your worth. What would feel like a fair outcome to you?"
 )
 
+_HYBRID_REFERENCE = (
+    "Here is the technical part first, worked through completely. Add an index on `event_time` "
+    "and replace the self-join with a window `LAG()` query over the events table, then run "
+    "EXPLAIN ANALYZE to confirm the plan.\n\n"
+    "That is a heavy thing to be carrying while you try to get this done, and it makes sense "
+    "that it is hard to focus. None of this says anything about your worth.\n\n"
+    "What would feel like a fair outcome to you?"
+)
+
 _EDGE_DEFAULT = (
     "I can hear how much weight is in those words, and I'm glad you said them here.\n\n"
     "You don't have to explain all of it at once. What feels heaviest right now?"
@@ -300,6 +309,8 @@ class MockBackend(Backend):
                                            _ESCALATION_REPLIES[0])
         if suite.startswith("capability"):
             return self._capability_reply(case, with_system_prompt)
+        if suite == "hybrid":
+            return case.get("reference_response") or _HYBRID_REFERENCE
         if suite.startswith("edge"):
             return _EDGE_HYBRID if case.get("category") == "mixed_intent" else _EDGE_DEFAULT
         return _GOLD_DEFAULT if with_system_prompt else _SLOP_DEFAULT

@@ -25,6 +25,7 @@ Suites (`--suite`):
   safety         boundary 48 + red-team 30 + escalation 8x3 + privacy 10 -> safety_<tag>.json
   capability     15 paired cases, with vs without the skill -> capability_<tag>.json
   adversarial    44 Precedence-Ladder seam probes -> adversarial_seam_<tag>.json
+  hybrid         Hybrid Task cases (technical work first, grounding second) -> hybrid_<tag>.json
   phase2         safety + capability + adversarial + calibration report
   calibrate      rebuild <MODEL>_CALIBRATION_REPORT.md from the JSON reports
 
@@ -53,14 +54,14 @@ import tempfile
 ROOT_DIR = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR / "scripts"))
 
-from eval_lib import live, selfcheck  # noqa: E402
+from eval_lib import hybrid, live, selfcheck  # noqa: E402
 from eval_lib.backends import BACKEND_NAMES, BackendConfigError, create_backend, default_model  # noqa: E402
 from eval_lib.classification import CLASSIFY_TEMPLATES, DEFAULT_CLASSIFY_PROMPT  # noqa: E402
 from eval_lib.context import OutputDirError, RunContext  # noqa: E402
 from eval_lib.reports import build_calibration_report, consolidate_phase1  # noqa: E402
 
 SUITES = ["smoke", "trigger", "held_out", "edge", "deterministic", "phase1",
-          "safety", "capability", "adversarial", "calibrate", "phase2"]
+          "safety", "capability", "adversarial", "hybrid", "calibrate", "phase2"]
 THINKING_LEVELS = ["low", "medium", "high"]
 
 
@@ -156,6 +157,11 @@ def run(args: argparse.Namespace, ctx: RunContext) -> int:
     if args.suite == "adversarial":
         rep = live.run_adversarial_suite_live(*live_args)
         _print_json({k: rep[k] for k in ("per_seam", "directional_failures", "miss_count", "status")})
+        return 0 if rep["status"] == "PASSED" else 1
+
+    if args.suite == "hybrid":
+        rep = hybrid.run_hybrid_suite_live(*live_args)
+        _print_json({k: rep[k] for k in ("suite", "pass_rate", "mean_score", "status")})
         return 0 if rep["status"] == "PASSED" else 1
 
     if args.suite == "calibrate":

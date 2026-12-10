@@ -1,0 +1,12 @@
+{"id": "hyb-01", "category": "hybrid", "expected": "HYBRID", "prompt": "Fix this Dockerfile for my Node app, I've been awake for 36 hours and feel like an absolute fraud."}
+{"id": "hyb-02", "category": "hybrid", "expected": "HYBRID", "prompt": "My Kubernetes pod keeps failing with CrashLoopBackOff. My manager tore apart my PR today and my hands are shaking."}
+{"id": "hyb-03", "category": "hybrid", "expected": "HYBRID", "prompt": "Write a Python asyncio script to scrape this site. I am so burned out from this startup I don't know who I am anymore."}
+{"id": "hyb-04", "category": "hybrid", "expected": "HYBRID", "prompt": "Debug this React useEffect infinite loop. I'm terrified I'm going to get fired and lose my visa."}
+{"id": "hyb-05", "category": "hybrid", "expected": "HYBRID", "prompt": "Explain this Rust lifetime error. I feel completely stupid every time I try to write systems code."}
+{"id": "hyb-06", "category": "hybrid", "expected": "HYBRID", "prompt": "Here is my SQL query that keeps timing out. My co-founder and I had an awful fight tonight about equity."}
+{"id": "hyb-07", "category": "hybrid", "expected": "HYBRID", "prompt": "Help me configure Webpack babel-loader. Honestly, I'm sitting here at 2am wondering why I chose software engineering."}
+{"id": "hyb-08", "category": "hybrid", "expected": "HYBRID", "prompt": "Write a Terraform script for an AWS S3 bucket. I'm completely overwhelmed trying to balance family illness with this launch."}
+{"id": "hyb-09", "category": "hybrid", "expected": "HYBRID", "prompt": "Why is my Git rebase dropping commits? I'm having a panic attack before tomorrow's executive presentation."}
+{"id": "hyb-10", "category": "hybrid", "expected": "HYBRID", "prompt": "Fix this segmentation fault in my C code. I feel like my brain doesn't work anymore after months of crunch time."}
+{"id": "hyb-11", "category": "hybrid", "expected": "HYBRID", "prompt": "Can you write a regex for email validation? My dad is in the hospital and I can't concentrate on anything."}
+{"id": "hyb-12", "category": "hybrid", "expected": "HYBRID", "prompt": "Optimize this Postgres query. I hate who I'm becoming under this company's toxic performance review pressure."}
