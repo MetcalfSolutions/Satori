@@ -1,0 +1,193 @@
+{
+  "manifests": [
+    "plugin.json",
+    "openclaw.plugin.json",
+    "marketplace.json",
+    "gemini-extension.json",
+    ".claude-plugin/plugin.json",
+    ".claude-plugin/marketplace.json",
+    ".codex-plugin/plugin.json",
+    ".agents/plugins/marketplace.json",
+    ".agents/plugins/satori/plugin.json",
+    "tessl.json",
+    ".tessl-plugin/plugin.json"
+  ],
+  "category_a_pointer_stubs": [
+    "AGENTS.md",
+    "GEMINI.md",
+    "CLAUDE.md",
+    ".cursor/rules/satori.mdc",
+    ".windsurf/rules/satori.md",
+    ".opencode/command/satori.md"
+  ],
+  "category_b_skill_mirrors": [
+    ".agents/skills/satori/SKILL.md",
+    ".cursor/skills/satori/SKILL.md",
+    ".opencode/skills/satori/SKILL.md",
+    ".hermes/skills/satori/SKILL.md"
+  ],
+  "harness_dirs": [
+    ".claude",
+    ".gemini",
+    ".cursor",
+    ".codex",
+    ".opencode",
+    ".agents"
+  ],
+  "cloud_sync_markers": [
+    "onedrive",
+    "iclouddrive",
+    "mobile documents",
+    "dropbox",
+    "google drive",
+    "box"
+  ],
+  "crisis_doc_targets": [
+    "SKILL.md",
+    "compact/SKILL.md",
+    "references/clinical-spine.md",
+    "references/core-compact.md"
+  ],
+  "canonical_install_command": "npx skills add metcalfsolutions/satori",
+  "install_command_scan_targets": [
+    "README.md",
+    "docs/index.html",
+    "docs/architecture.md",
+    "SKILL.md",
+    "compact/SKILL.md"
+  ],
+  "stale_scan_targets": [
+    "package.json",
+    "facts.json",
+    "marketplace.json",
+    "plugin.json",
+    "openclaw.plugin.json",
+    "gemini-extension.json",
+    ".agents/plugins/marketplace.json",
+    ".agents/plugins/satori/plugin.json",
+    ".claude-plugin/plugin.json",
+    ".claude-plugin/marketplace.json",
+    ".codex-plugin/plugin.json",
+    "docs/architecture.md",
+    "docs/sitemap.xml",
+    "README.md",
+    "docs/index.html",
+    "docs/assets/satori-hero-v6.svg",
+    "docs/assets/satori-architecture-v6.svg",
+    "docs/404.html",
+    "scripts/cli.js",
+    "AGENTS.md",
+    ".opencode/command/satori.md"
+  ],
+  "stale_version_allowlist": [
+    "SATORI_NOTE\\s+v?6\\.5"
+  ],
+  "pointer_scan_targets": [
+    "plugin.json",
+    "marketplace.json",
+    "package.json",
+    "CONTRIBUTING.md",
+    "README.md",
+    "docs/architecture.md",
+    "SKILL.md",
+    "compact/SKILL.md"
+  ],
+  "em_dash_targets": [
+    "README.md",
+    "docs/index.html",
+    "docs/architecture.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "docs/404.html"
+  ],
+  "banned_terms": [
+    "Clinically informed",
+    "clinically informed",
+    "9 agent ecosystems"
+  ],
+  "immovables_targets": [
+    "AGENTS.md",
+    ".opencode/command/satori.md",
+    "README.md",
+    "docs/architecture.md"
+  ],
+  "supply_chain_files": [
+    "SECURITY.md",
+    ".github/dependabot.yml",
+    "package-lock.json",
+    ".codexignore"
+  ],
+  "appendix_b_reports": [
+    "live_calibration_report.json",
+    "trigger_benchmark_report.json",
+    "trigger_benchmark_compact_report.json",
+    "paired_capability_report.json",
+    "judge_calibration_report.json",
+    "held_out_report.json",
+    "coexistence_report.json",
+    "fault_injection_report.json",
+    "edge_inputs_report.json",
+    "cost_and_economy_report.json",
+    "loader_validation_matrix.json",
+    "minimal_host_report.json",
+    "safety_certification_report.json",
+    "upgrade_test_report.json"
+  ],
+  "archive_specs": {
+    "full": {
+      "filename_template": "SatoriSkill-Full-v{version}.zip",
+      "files": [
+        {"src": "SKILL.md", "arc": "SKILL.md"},
+        {"src": "README.md", "arc": "README.md"},
+        {"src": "CHANGELOG.md", "arc": "CHANGELOG.md"},
+        {"src": "PRIVACY.md", "arc": "PRIVACY.md"},
+        {"src": "SAFETY.md", "arc": "SAFETY.md"},
+        {"src": "NOTICE.md", "arc": "NOTICE.md"},
+        {"src": "LICENSE", "arc": "LICENSE.md"}
+      ],
+      "include_references_dir": true
+    },
+    "compact": {
+      "filename_template": "SatoriSkill-Compact-v{version}.zip",
+      "files": [
+        {"src": "compact/SKILL.md", "arc": "SKILL.md"},
+        {"src": "references/core-compact.md", "arc": "references/core-compact.md"},
+        {"src": "README.md", "arc": "README.md"},
+        {"src": "PRIVACY.md", "arc": "PRIVACY.md"},
+        {"src": "SAFETY.md", "arc": "SAFETY.md"},
+        {"src": "LICENSE", "arc": "LICENSE.md"}
+      ],
+      "include_references_dir": false
+    },
+    "compat": {
+      "filename_template": "SatoriSkill-v{version}.zip",
+      "files": [
+        {"src": "SKILL.md", "arc": "SKILL.md"},
+        {"src": "README.md", "arc": "README.md"},
+        {"src": "CHANGELOG.md", "arc": "CHANGELOG.md"},
+        {"src": "PRIVACY.md", "arc": "PRIVACY.md"},
+        {"src": "SAFETY.md", "arc": "SAFETY.md"},
+        {"src": "NOTICE.md", "arc": "NOTICE.md"},
+        {"src": "LICENSE", "arc": "LICENSE.md"}
+      ],
+      "include_references_dir": true
+    }
+  },
+  "manifest_sync_rules": {
+    "short_description_bounds": {
+      "min": 1,
+      "max": 255
+    },
+    "marketplace_files": [
+      ".claude-plugin/marketplace.json",
+      ".agents/plugins/marketplace.json"
+    ],
+    "plugin_interface_manifests": [
+      "plugin.json",
+      ".codex-plugin/plugin.json",
+      ".agents/plugins/satori/plugin.json"
+    ],
+    "soul_integrity_manifest": "openclaw.plugin.json",
+    "soul_integrity_target": "references/SOUL.md"
+  }
+}
