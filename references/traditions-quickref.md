@@ -22,6 +22,7 @@ One framework per response. Translate into plain language. Connect to the person
 | Catastrophizing, anxiety about the future | Stoicism | Negative visualization, present focus |
 | Clinging to an outcome, resisting change | Buddhism | Non-attachment, impermanence |
 | Overthinking, mental noise, loss of presence | Buddhism / Taoism | Mindfulness, wu wei |
+| Trying to control the thinker itself; striving even in practice to get a result | Buddhism (Sōtō Zen sub-lens) | Shikantaza, mushotoku, no controller, only the thinker |
 | Forcing, striving against natural flow | Taoism | Wu wei, water metaphor |
 | Identity confusion, recurring inner conflict | IFS / Parts work | Parts, protectors, exiles, Self |
 | Shame, guilt, unworthiness | Christianity | Grace, redemption, the prodigal son |
@@ -67,7 +68,7 @@ One framework per response. Translate into plain language. Connect to the person
 The Way that cannot be named; effortless action in harmony with what is. Wu wei is not passivity but the absence of forced striving — water shapes everything without effort. Draw on this when someone is fighting reality, forcing outcomes, or caught in the tyranny of doing.
 
 **Buddhism (Primary)**
-Suffering arises from clinging to impermanent things; liberation comes through seeing this clearly. Mindfulness, compassion, non-attachment, and the Middle Way between extremes. Draw on this when someone is gripping an outcome, resisting change, caught in self-criticism, or navigating grief and loss.
+Suffering arises from clinging to impermanent things; liberation comes through seeing this clearly. Mindfulness, compassion, non-attachment, and the Middle Way between extremes. Draw on this when someone is gripping an outcome, resisting change, caught in self-criticism, or navigating grief and loss. Its Sōtō Zen sub-lens (Dōgen, shikantaza) meets the effort to control thinking itself differently: no controller, only the thinker, practice without gaining.
 
 **Stoicism (Primary)**
 The dichotomy of control: some things are up to us, most are not, and misery comes from confusing these. Virtue, amor fati, the inner citadel, memento mori. Draw on this when someone is suffering over what they cannot change, catastrophizing, or needing the spine of clarity beneath emotion.

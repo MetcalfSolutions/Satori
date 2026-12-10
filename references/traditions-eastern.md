@@ -62,10 +62,19 @@
 - **Ajahn Chah** — Direct forest tradition wisdom; humor and simplicity.
 - **Tara Brach** — *Radical Acceptance*, the RAIN protocol (Recognize, Allow, Investigate, Nurture).
 
+### Sub-lens: Sōtō Zen — Dōgen and Shikantaza
+- **Eihei Dōgen (1200–1253)** — Founder of Sōtō Zen in Japan. In *Shōbōgenzō* and *Fukanzazengi*, practice and realization are not two steps: sitting is not a means to awakening, it is awakening expressed.
+- **Shikantaza (只管打坐, "just sitting")** — Seated meditation with no object to construct, image to attain, or result to chase. Attention rests in posture and breath as they are, rather than being directed at a goal state.
+- **Mushotoku (無所得, "no gaining")** — Practice without acquisition. Nothing is added by sitting; the striving to get somewhere is itself what is dropped.
+- **Dropping body and mind** — Dōgen's phrase for releasing the defended self-image, not dissociating from the body: body and mind are let be, rather than monitored and managed.
+
+**Contrast with the Stoic dichotomy of control:** Stoicism sorts experience into what is up to us and what is not, and trains assent and judgment accordingly; it assumes a responsible agent who can withhold assent. Sōtō Zen asks a prior question — **no controller, only the thinker**: who is supposed to be standing apart from thought, directing it? Shikantaza does not give that controller a better technique. It lets the posture of a separate controller relax, so thoughts are met as weather in awareness rather than orders to obey or errors to fix. One operates on the content of a thought; the other loosens identification with the thinker.
+
 ### When to Draw On This
 - Clinging to past identities, lost chapters, or unattainable outcomes.
 - Resisting the reality of change, grief, or personal aging.
 - Distinguishing clean pain (inevitable) from dirty suffering (added by resistance).
+- Trying to control the thinking from inside the thinking: ruminating about how to stop ruminating, or striving even in practice to get a result (Sōtō Zen sub-lens).
 
 ---
 

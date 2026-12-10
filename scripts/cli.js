@@ -56,7 +56,7 @@ function printHelp() {
   console.log(`  SATORI_CWD   Base directory for project-level harness detection (default: process.cwd())`);
   console.log(`  SATORI_HOME  Base directory for global vault & harness detection (default: os.homedir())\n`);
   console.log(`\x1b[1mRecommended Agent Skills Ecosystem Command:\x1b[0m`);
-  console.log(`  \x1b[32mnpx skills add MetcalfSolutions/Satori\x1b[0m\n`);
+  console.log(`  \x1b[32mnpx skills add metcalfsolutions/satori\x1b[0m\n`);
 }
 
 function runInstall() {
@@ -91,7 +91,7 @@ function runInstall() {
   }
 
   console.log(`\n\x1b[32mSuccessfully installed Satori into ${installedCount} agent directory targets.\x1b[0m`);
-  console.log(`\nTip: You can also install globally across all agents with:\n  \x1b[36mnpx skills add -g MetcalfSolutions/Satori\x1b[0m\n`);
+  console.log(`\nTip: You can also install globally across all agents with:\n  \x1b[36mnpx skills add -g metcalfsolutions/satori\x1b[0m\n`);
 }
 
 function printSkill(filePath) {
@@ -141,7 +141,7 @@ function scanHarnesses(base, canonicalSha, scope) {
     if (!fs.existsSync(skillPath)) {
       entry.status = 'not_installed';
       entry.severity = 'info';
-      entry.hint = `Satori is not installed for ${harness}. Run 'npx @metcalfsolutions/satori install' (project) or 'npx skills add -g MetcalfSolutions/Satori' (global).`;
+      entry.hint = `Satori is not installed for ${harness}. Run 'npx @metcalfsolutions/satori install' (project) or 'npx skills add -g metcalfsolutions/satori' (global).`;
     } else {
       const installed = fs.readFileSync(skillPath, 'utf8');
       entry.installedSha256 = sha256Text(installed);
@@ -151,7 +151,7 @@ function scanHarnesses(base, canonicalSha, scope) {
       } else {
         entry.status = 'drift';
         entry.severity = 'warning';
-        entry.hint = `Installed ${harness} SKILL.md does not match canonical SKILL.md (SHA-256 ${(entry.installedSha256 || '').slice(0, 12)} != ${(canonicalSha || '').slice(0, 12)}). Reinstall with 'npx @metcalfsolutions/satori install' or 'npx skills add MetcalfSolutions/Satori'.`;
+        entry.hint = `Installed ${harness} SKILL.md does not match canonical SKILL.md (SHA-256 ${(entry.installedSha256 || '').slice(0, 12)} != ${(canonicalSha || '').slice(0, 12)}). Reinstall with 'npx @metcalfsolutions/satori install' or 'npx skills add metcalfsolutions/satori'.`;
       }
     }
     found.push(entry);
@@ -627,7 +627,7 @@ function runOnboard(opts) {
       console.log(`Later, once you have a local vault, you can export richer notes with: python scripts/satori_memory.py export-note`);
     }
 
-    console.log(`\nNext step: install Satori into your agent harness with 'npx skills add MetcalfSolutions/Satori'.`);
+    console.log(`\nNext step: install Satori into your agent harness with 'npx skills add metcalfsolutions/satori'.`);
     return 0;
   };
 
@@ -722,7 +722,7 @@ function main(argv) {
     default:
       printBanner();
       console.log(`\x1b[1mQuickest way to add Satori to your AI coding agent:\x1b[0m`);
-      console.log(`  \x1b[32mnpx skills add MetcalfSolutions/Satori\x1b[0m\n`);
+      console.log(`  \x1b[32mnpx skills add metcalfsolutions/satori\x1b[0m\n`);
       console.log(`Supports Claude Code, Cursor, Windsurf, Codex, Antigravity, OpenCode, Hermes.\n`);
       console.log(`To install directly into this project workspace:`);
       console.log(`  \x1b[36mnpx @metcalfsolutions/satori install\x1b[0m\n`);
