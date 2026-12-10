@@ -1,15 +1,58 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHmac, randomBytes, scryptSync } from "node:crypto";
+import { readdirSync, readlinkSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
+import { openAuth } from "../src/auth.js";
 import { bootTestServer, registerUser, tempDbPath } from "./helpers.js";
 
-/** The persisted user store the server keeps next to its conversation database. */
-async function readUserStore(server, dbPath) {
-  return JSON.parse(
-    await fs.readFile(path.join(path.dirname(dbPath), "users.json"), "utf8"),
-  );
+/** Sibling auth database the server keeps next to its conversation database. */
+function authDbPath(dbPath) {
+  return path.join(path.dirname(dbPath), "auth.sqlite");
+}
+
+/** True when this process still has the auth database file open. */
+function authDatabaseIsOpen(authPath) {
+  const fds = readdirSync("/proc/self/fd");
+  for (const fd of fds) {
+    let target = "";
+    try {
+      target = readlinkSync(`/proc/self/fd/${fd}`);
+    } catch {
+      continue;
+    }
+    if (target.startsWith(authPath)) return true;
+  }
+  return false;
+}
+
+/**
+ * A legacy flat-file account. The salt and scrypt hash are the on-disk
+ * contract `users.json` already used; migration must keep them verbatim.
+ */
+function legacyUser({ id, name, pin, onboarded = true }) {
+  const salt = randomBytes(16);
+  const hash = scryptSync(pin, salt, 64);
+  return {
+    id,
+    name,
+    pinSalt: salt.toString("hex"),
+    pinHash: hash.toString("hex"),
+    onboarded,
+  };
+}
+
+/**
+ * An existing `satoriweb_session` cookie: `userId.expiresAtMs.hmac`, signed
+ * for 30 days with the data-directory session secret.
+ */
+function legacySessionCookie(secret, userId) {
+  const payload = `${userId}.${Date.now() + 30 * 24 * 60 * 60 * 1000}`;
+  const mac = createHmac("sha256", secret).update(payload).digest("hex");
+  return `satoriweb_session=${payload}.${mac}`;
 }
 
 test("registering a new name and PIN creates the account and signs it in", async () => {
@@ -81,8 +124,9 @@ test("registration requires a name and a PIN", async () => {
   }
 });
 
-test("PINs are never stored in plaintext — only a salt and a salted hash", async () => {
+test("PINs are never stored in plaintext — only a salt and a salted hash in auth.sqlite", async () => {
   const dbPath = await tempDbPath();
+  const dataDir = path.dirname(dbPath);
   const server = await bootTestServer({ dbPath });
   try {
     const res = await fetch(`http://127.0.0.1:${server.port}/api/auth/register`, {
@@ -92,19 +136,38 @@ test("PINs are never stored in plaintext — only a salt and a salted hash", asy
     });
     assert.equal(res.status, 200);
 
-    const store = await readUserStore(server, dbPath);
-    const stored = JSON.stringify(store);
-    assert.ok(
-      !stored.includes("43218765"),
-      `the PIN must not appear anywhere in the user store: ${stored}`,
-    );
-    const user = store.users?.find((candidate) => candidate.name === "Ada");
-    assert.ok(user, `expected Ada in the user store: ${stored}`);
-    assert.ok(typeof user.pinSalt === "string" && user.pinSalt.length > 0, "expected a stored salt");
-    assert.ok(
-      typeof user.pinHash === "string" && user.pinHash.length > 0,
-      "expected a stored salted hash",
-    );
+    const authPath = authDbPath(dbPath);
+    const db = new DatabaseSync(authPath, { readOnly: true });
+    try {
+      assert.equal(db.prepare("PRAGMA user_version").get().user_version, 1);
+      assert.equal(db.prepare("PRAGMA journal_mode").get().journal_mode, "wal");
+      const user = db.prepare(
+        "SELECT pin_salt, pin_hash FROM users WHERE name = ?",
+      ).get("Ada");
+      assert.ok(user, "expected Ada in the auth database");
+      assert.equal(typeof user.pin_salt, "string");
+      assert.ok(user.pin_salt.length > 0, "expected a stored salt");
+      assert.equal(typeof user.pin_hash, "string");
+      assert.ok(user.pin_hash.length > 0, "expected a stored salted hash");
+      assert.notEqual(user.pin_salt, "43218765");
+      assert.notEqual(user.pin_hash, "43218765");
+    } finally {
+      db.close();
+    }
+
+    await assert.rejects(fs.access(path.join(dataDir, "users.json")), { code: "ENOENT" });
+    for (const suffix of ["", "-wal"]) {
+      try {
+        const raw = await fs.readFile(authPath + suffix);
+        assert.equal(
+          raw.includes(Buffer.from("43218765")),
+          false,
+          `the PIN must not appear in auth.sqlite${suffix}`,
+        );
+      } catch (err) {
+        if (err.code !== "ENOENT") throw err;
+      }
+    }
   } finally {
     await server.close();
   }
@@ -208,6 +271,136 @@ test("the session endpoint identifies the signed-in user", async () => {
   } finally {
     await server.close();
   }
+});
+
+test("legacy users.json migrates once, preserving account ids, session cookies, and the next account id", async () => {
+  const dbPath = await tempDbPath();
+  const dataDir = path.dirname(dbPath);
+  const secret = Buffer.from("0123456789abcdef0123456789abcdef");
+  const ada = legacyUser({ id: 2, name: "Ada", pin: "4321", onboarded: true });
+  const legacy = {
+    nextUserId: 10,
+    users: [ada],
+    conversations: { "7": 2 },
+    conversationTitles: { "7": "Sitting with grief" },
+  };
+  const legacyJson = JSON.stringify(legacy);
+  await fs.writeFile(path.join(dataDir, "users.json"), legacyJson);
+  await fs.writeFile(path.join(dataDir, "session-secret"), secret, { mode: 0o644 });
+
+  const first = await bootTestServer({ dbPath });
+  const cookie = legacySessionCookie(secret, 2);
+  try {
+    const session = await fetch(`http://127.0.0.1:${first.port}/api/auth/session`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(session.status, 200);
+    assert.deepEqual(await session.json(), { id: 2, name: "Ada", onboarded: true });
+
+    const seqDb = new DatabaseSync(authDbPath(dbPath), { readOnly: true });
+    try {
+      assert.equal(
+        seqDb.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'users'").get().seq,
+        9,
+      );
+    } finally {
+      seqDb.close();
+    }
+
+    const registered = await fetch(`http://127.0.0.1:${first.port}/api/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Grace", pin: "9999" }),
+    });
+    assert.equal(registered.status, 200);
+    assert.equal((await registered.json()).id, 10);
+
+    assert.equal(await fs.readFile(path.join(dataDir, "users.json.bak"), "utf8"), legacyJson);
+    await assert.rejects(fs.access(path.join(dataDir, "users.json")), { code: "ENOENT" });
+    assert.deepEqual(await fs.readFile(path.join(dataDir, "session-secret")), secret);
+    assert.equal((await fs.stat(path.join(dataDir, "session-secret"))).mode & 0o777, 0o600);
+  } finally {
+    await first.close();
+  }
+
+  const auth = openAuth({ dataDir, bind: "127.0.0.1" });
+  try {
+    assert.equal(auth.ownerOf(7), 2);
+    assert.equal(auth.titleOf(7), "Sitting with grief");
+    assert.deepEqual(auth.ownedConversationIds(2), [7]);
+  } finally {
+    auth.close();
+  }
+
+  const second = await bootTestServer({ dbPath });
+  try {
+    const again = await fetch(`http://127.0.0.1:${second.port}/api/auth/session`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(again.status, 200);
+    assert.equal((await again.json()).name, "Ada");
+    assert.equal(await fs.readFile(path.join(dataDir, "users.json.bak"), "utf8"), legacyJson);
+    await assert.rejects(fs.access(path.join(dataDir, "users.json")), { code: "ENOENT" });
+  } finally {
+    await second.close();
+  }
+});
+
+test("a corrupt users.json refuses startup and is left unarchived", async () => {
+  const dbPath = await tempDbPath();
+  const dataDir = path.dirname(dbPath);
+  await fs.writeFile(path.join(dataDir, "users.json"), "{");
+
+  let server;
+  try {
+    await assert.rejects(
+      async () => {
+        server = await bootTestServer({ dbPath });
+      },
+      (err) => {
+        assert.match(err.message, /users\.json/);
+        assert.match(err.message, /corrupt/i);
+        return true;
+      },
+    );
+  } finally {
+    if (server) await server.close();
+  }
+
+  assert.equal(await fs.readFile(path.join(dataDir, "users.json"), "utf8"), "{");
+  await assert.rejects(fs.access(path.join(dataDir, "users.json.bak")), { code: "ENOENT" });
+});
+
+test("a fresh session secret is created in the data directory with mode 0600", async () => {
+  const dbPath = await tempDbPath();
+  const server = await bootTestServer({ dbPath });
+  try {
+    const secretPath = path.join(path.dirname(dbPath), "session-secret");
+    const stat = await fs.stat(secretPath);
+    assert.equal(stat.isFile(), true);
+    assert.equal(stat.mode & 0o777, 0o600);
+    assert.ok((await fs.readFile(secretPath)).length > 0);
+  } finally {
+    await server.close();
+  }
+});
+
+test("closing the server closes the auth database", async () => {
+  const dbPath = await tempDbPath();
+  const authPath = authDbPath(dbPath);
+  const server = await bootTestServer({ dbPath });
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.port}/api/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Ada", pin: "4321" }),
+    });
+    assert.equal(res.status, 200);
+    assert.equal(authDatabaseIsOpen(authPath), true);
+  } finally {
+    await server.close();
+  }
+  assert.equal(authDatabaseIsOpen(authPath), false);
 });
 
 test("a session survives a server restart", async () => {

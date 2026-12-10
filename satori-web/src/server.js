@@ -15,15 +15,7 @@ import {
   HOST_MEMORY_INSTRUCTIONS,
 } from "./vault.js";
 import { DEFAULTS } from "./config.js";
-import { createInviteGate, requestIp } from "./invite.js";
-import { createUserStore } from "./users.js";
-import {
-  createSessionSecret,
-  issueSessionToken,
-  sessionCookie,
-  sessionTokenFrom,
-  verifySessionToken,
-} from "./sessions.js";
+import { openAuth, requestIp } from "./auth.js";
 
 /**
  * Starts the SatoriWeb HTTP server.
@@ -56,15 +48,6 @@ export async function startServer(options = {}) {
       ? options.hostToken
       : null;
 
-  // The registration gate: invite codes (if configured), fail-closed on any
-  // non-loopback bind without an explicit open-signup opt-in. Sign-in for
-  // existing accounts is never gated; only "Create my space" is.
-  const inviteGate = createInviteGate({
-    inviteCodes: options.inviteCodes ?? [],
-    bind: host,
-    allowOpenSignup: options.allowOpenSignup === true,
-  });
-
   // Seed instructions come from the skill entry file; a missing skill package
   // is a deployment error and fails the boot loudly.
   const skillPath = options.skillPath ?? DEFAULTS.skillPath;
@@ -76,42 +59,51 @@ export async function startServer(options = {}) {
   const vaultRoot = options.vaultRoot ?? DEFAULTS.vaultRoot;
   assertSafeVaultRoot(vaultRoot);
 
-  // Identity lives beside the conversations: named accounts with salted+hashed
-  // PINs, and per-user conversation ownership. The session secret persists in
-  // the same data directory so signed-in users stay signed in across restarts.
+  // Identity lives in a sibling auth database: accounts, invite gate, and the
+  // session secret. A legacy users.json is migrated once on open.
   const dataDir = path.dirname(options.dbPath ?? DEFAULTS.dbPath);
-  const userStore = createUserStore(dataDir);
-  const sessionSecret = createSessionSecret(dataDir);
+  const auth = openAuth({
+    dataDir,
+    inviteCodes: options.inviteCodes ?? [],
+    bind: host,
+    allowOpenSignup: options.allowOpenSignup === true,
+  });
 
   // The model's vault tools are scoped to the owner of the conversation they
   // run in: whatever the model asks for, it can only touch that person's vault.
   const vaultTools = createVaultTools({
     vaultRoot,
     userFor: (conversationId) => {
-      const ownerId = userStore.ownerOf(conversationId);
-      return ownerId === null ? null : userStore.userById(ownerId);
+      const ownerId = auth.ownerOf(conversationId);
+      return ownerId === null ? null : auth.userById(ownerId);
     },
   });
 
-  const { harness, storage } = await createHarness({
-    dbPath: options.dbPath,
-    provider,
-    modelId: model.modelId,
-    skillPath,
-    extensions: [vaultTools],
-    stubResponses: options.stubResponses,
-    stubTokensPerSecond: options.stubTokensPerSecond,
-  });
+  let harness;
+  let storage;
+  try {
+    ({ harness, storage } = await createHarness({
+      dbPath: options.dbPath,
+      provider,
+      modelId: model.modelId,
+      skillPath,
+      extensions: [vaultTools],
+      stubResponses: options.stubResponses,
+      stubTokensPerSecond: options.stubTokensPerSecond,
+    }));
+  } catch (err) {
+    auth.close();
+    throw err;
+  }
 
   /** Establishes a session for `user` on the response. */
   function establishSession(res, user) {
-    res.setHeader("Set-Cookie", sessionCookie(issueSessionToken(sessionSecret, user.id)));
+    auth.establishSession(res, user);
   }
 
   /** The signed-in user for a request, or null when there is no valid session. */
   function currentUser(req) {
-    const userId = verifySessionToken(sessionSecret, sessionTokenFrom(req));
-    return userId === null ? null : userStore.userById(userId);
+    return auth.userFromRequest(req);
   }
 
   /**
@@ -120,7 +112,7 @@ export async function startServer(options = {}) {
    * first message.
    */
   async function conversationTitle(conversationId, existingConv) {
-    const customTitle = userStore.titleOf(conversationId);
+    const customTitle = auth.titleOf(conversationId);
     if (customTitle !== null) return customTitle;
     const conv =
       existingConv ?? (await harness.conversation(conversationId, BACKGROUND_CONTEXT));
@@ -139,7 +131,7 @@ export async function startServer(options = {}) {
     if (!conv) return undefined;
     // A conversation belongs to exactly one user; anyone else sees nothing.
     // `userId === null` is the host's own debug view, exempt from scoping.
-    if (userId !== null && !userStore.owns(numId, userId)) return undefined;
+    if (userId !== null && !auth.owns(numId, userId)) return undefined;
     return conv;
   }
 
@@ -220,7 +212,7 @@ export async function startServer(options = {}) {
     sendJson(res, 500, { error: "Internal server error" });
   }
 
-  /** Constant-time Bearer-token check (mirrors the sessions.js secret handling). */
+  /** Constant-time Bearer-token check. */
   function bearerMatches(secret, header) {
     if (secret === null || typeof header !== "string") return false;
     const prefix = "Bearer ";
@@ -401,7 +393,7 @@ export async function startServer(options = {}) {
         status: "alive",
         service: "satoriweb",
         // The registration policy only: never the invite codes themselves.
-        inviteRequired: inviteGate.policy.inviteRequired,
+        inviteRequired: auth.policy.inviteRequired,
         model: { provider, modelId: model.modelId, thinkingLevel },
       });
       return;
@@ -411,8 +403,8 @@ export async function startServer(options = {}) {
       // The public registration policy for the sign-in screen: whether "Create
       // my space" asks for an invite code first. Never the codes themselves.
       sendJson(res, 200, {
-        inviteRequired: inviteGate.policy.inviteRequired,
-        mode: inviteGate.policy.mode,
+        inviteRequired: auth.policy.inviteRequired,
+        mode: auth.policy.mode,
       });
       return;
     }
@@ -428,7 +420,7 @@ export async function startServer(options = {}) {
       // The invite gate decides before any account state is touched: closed
       // deployments refuse, invited ones verify the code timing-safely, and
       // a past-budget source IP is refused outright.
-      const gate = inviteGate.checkRegistration({
+      const gate = auth.checkRegistration({
         ip: requestIp(req),
         inviteCode: body.inviteCode,
       });
@@ -443,7 +435,7 @@ export async function startServer(options = {}) {
         return;
       }
       try {
-        const user = userStore.register(name, pin);
+        const user = auth.register(name, pin);
         establishSession(res, user);
         sendJson(res, 200, user);
       } catch (err) {
@@ -461,7 +453,7 @@ export async function startServer(options = {}) {
         sendBodyError(res, err);
         return;
       }
-      const user = userStore.verify(body.name, body.pin);
+      const user = auth.verify(body.name, body.pin);
       if (!user) {
         sendJson(res, 401, { error: "Invalid name or PIN" });
         return;
@@ -482,7 +474,7 @@ export async function startServer(options = {}) {
     }
 
     if (req.method === "POST" && url.pathname === "/api/auth/signout") {
-      res.setHeader("Set-Cookie", sessionCookie(""));
+      auth.clearSession(res);
       sendJson(res, 200, { ok: true });
       return;
     }
@@ -554,7 +546,7 @@ export async function startServer(options = {}) {
           { ownership: { kind: "ownerless" } },
           BACKGROUND_CONTEXT,
         );
-        userStore.ownConversation(conv.id, user.id);
+        auth.ownConversation(conv.id, user.id);
         await conv.configure(
           {
             model,
@@ -565,8 +557,8 @@ export async function startServer(options = {}) {
           BACKGROUND_CONTEXT,
         );
         const title = "Welcome to Satori";
-        userStore.renameConversation(conv.id, user.id, title);
-        userStore.markOnboarded(user.id);
+        auth.renameConversation(conv.id, user.id, title);
+        auth.markOnboarded(user.id);
         const safeName =
           user.name.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 64) || "friend";
         const prompt =
@@ -583,7 +575,7 @@ export async function startServer(options = {}) {
     if (req.method === "GET" && url.pathname === "/api/conversations") {
       try {
         const conversations = [];
-        for (const id of userStore.ownedConversationIds(user.id)) {
+        for (const id of auth.ownedConversationIds(user.id)) {
           const conv = await harness.conversation(id, BACKGROUND_CONTEXT);
           if (!conv) continue;
           conversations.push({ id, title: await conversationTitle(id, conv) });
@@ -601,7 +593,7 @@ export async function startServer(options = {}) {
           { ownership: { kind: "ownerless" } },
           BACKGROUND_CONTEXT,
         );
-        userStore.ownConversation(conv.id, user.id);
+        auth.ownConversation(conv.id, user.id);
         await conv.configure(
           {
             model,
@@ -646,7 +638,7 @@ export async function startServer(options = {}) {
           return;
         }
         const numId = Number(convMatch[1]);
-        userStore.renameConversation(numId, user.id, title);
+        auth.renameConversation(numId, user.id, title);
         sendJson(res, 200, { id: numId, title });
       } catch (err) {
         sendInternalError(res, err);
@@ -667,7 +659,7 @@ export async function startServer(options = {}) {
         } catch {
           // Safe if no run is active on this conversation.
         }
-        userStore.deleteConversation(numId, user.id);
+        auth.deleteConversation(numId, user.id);
         sendJson(res, 200, { ok: true });
       } catch (err) {
         sendInternalError(res, err);
@@ -762,11 +754,15 @@ export async function startServer(options = {}) {
     server,
     port: server.address().port,
     close: async () => {
-      await new Promise((resolve, reject) => {
-        server.once("error", reject);
-        server.close(resolve);
-      });
-      await storage.close();
+      try {
+        await new Promise((resolve, reject) => {
+          server.once("error", reject);
+          server.close(resolve);
+        });
+      } finally {
+        auth.close();
+        await storage.close();
+      }
     },
   };
 }
