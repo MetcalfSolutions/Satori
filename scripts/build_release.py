@@ -250,6 +250,17 @@ def sync_mirrors_and_hashes(
     facts_updated = sync_facts_json(root, version, today, contract)
     sitemap_updated = sync_sitemap(root, today)
 
+    crisis_sync_script = root / "scripts" / "crisis_sync.py"
+    if crisis_sync_script.exists():
+        proc = subprocess.run(
+            [sys.executable, str(crisis_sync_script), "--sync", "--root", str(root)],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(f"crisis_sync.py --sync failed:\n{proc.stderr or proc.stdout}")
+
     canonical_skill = root / "SKILL.md"
     if not canonical_skill.exists():
         raise FileNotFoundError(f"Canonical SKILL.md not found at {canonical_skill}")
@@ -277,17 +288,6 @@ def sync_mirrors_and_hashes(
     openclaw_data.setdefault("integrity", {})["algorithm"] = "sha256"
     openclaw_data["integrity"].setdefault("files", {})[soul_rel] = soul_hash
     openclaw_path.write_text(json.dumps(openclaw_data, indent=2) + "\n", encoding="utf-8")
-
-    crisis_sync_script = root / "scripts" / "crisis_sync.py"
-    if crisis_sync_script.exists():
-        proc = subprocess.run(
-            [sys.executable, str(crisis_sync_script), "--sync"],
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-        )
-        if proc.returncode != 0:
-            raise RuntimeError(f"crisis_sync.py --sync failed:\n{proc.stderr or proc.stdout}")
 
     legacy_zip = root / "SatoriSkill-v5.zip"
     if legacy_zip.exists():
