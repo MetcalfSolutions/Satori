@@ -7,3 +7,17 @@
 3. **Memory & Privacy**: Use `python scripts/satori_memory.py` (`init`, `status`, `log-signal`, `search`, `forget`, `purge`, `export-note`) as documented in [`references/memory-system.md`](./references/memory-system.md) and [`PRIVACY.md`](./PRIVACY.md).
 
 @AGENTS.md
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked in GitHub Issues (`MetcalfSolutions/Satori`, via `gh`). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context (`GLOSSARY.md` and ADRs at the repo root). See `docs/agents/domain.md`.
