@@ -82,7 +82,7 @@ Versioned as `v6.6.0`. Major landing page redesign, modern Web Chat Skills ecosy
 
 - **Landing Page & Web Presence Overhaul (`docs/index.html` & `docs/404.html`)**:
   - Complete visual redesign supporting mobile and desktop viewers equally with an adaptive WCAG 2.2 AA compliant dark/light theme engine, CSS custom properties, and inline SVG theme toggle button with `localStorage` persistence.
-  - Editorial hero section with eyebrow badge, canonical "Built to be outgrown." callout, dual-track install card with Full Release zip download top billing and `npx skills add @metcalfsolutions/satori` copy bar, 4-column metric strip, and responsive hero banner.
+  - Editorial hero section with eyebrow badge, canonical "Built to be outgrown." callout, dual-track install card with Full Release zip download top billing and `npx skills add metcalfsolutions/satori` copy bar, 4-column metric strip, and responsive hero banner.
   - Reordered 4-card Surface Chooser and conversational Worked Example 1 card (`.conversation-card`) with speaker labels and role-aligned message bubbles.
   - Replaced 4 old benchmark cards with clean narrative directing readers to the GitHub `evals/` test suite and live Tessl endpoint badge (retiring all hardcoded vanity score cards).
   - Overhauled 5-subsection Installation guide featuring 3 visual Web Chat Skills cards for Claude.ai, Google Gemini Web, and ChatGPT with official November 2026 documentation links.
@@ -211,13 +211,13 @@ Dated `2026-10-23`.
 
 - **Agent Skills Ecosystem Packaging (`npx skills add`)**:
   - Quoted and strictly validated `description` YAML frontmatter scalar in `SKILL.md` and `compact/SKILL.md`, resolving `js-yaml` nested mapping parser errors.
-  - Enabled one-command cross-agent installation via `npx skills add MetcalfSolutions/Satori` for Claude Code, Cursor, Windsurf, Antigravity, and Codex.
+  - Enabled one-command cross-agent installation via `npx skills add metcalfsolutions/satori` for Claude Code, Cursor, Windsurf, Antigravity, and Codex.
   - Added native Node.js zero-dependency CLI executable (`scripts/cli.js`) exposed via `package.json` `"bin": { "satori": "scripts/cli.js" }` for `npx @metcalfsolutions/satori`.
 - **Validation Suite Hardening (`scripts/validate_skill.py`)**:
   - Upgraded frontmatter parser from naive line splitting to strict YAML parsing (`yaml.safe_load`) with resilient fallback detection for unquoted colons.
   - Added `compact/SKILL.md` frontmatter validation and automated `npx skills add . --list` ecosystem discovery gate.
 - **Documentation & Quick Start Optimization**:
-  - Streamlined `README.md` to surface `npx skills add MetcalfSolutions/Satori` as the primary, zero-friction above-the-fold installation method for coding agents.
+  - Streamlined `README.md` to surface `npx skills add metcalfsolutions/satori` as the primary, zero-friction above-the-fold installation method for coding agents.
 
 ---
 
