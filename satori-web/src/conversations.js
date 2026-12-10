@@ -336,9 +336,11 @@ export function createConversations(deps) {
 
   /**
    * Streams one reply over server-sent events: `delta` frames carry new
-   * assistant text as the harness commits partial answers, `message` always
-   * carries the authoritative final text once the run settles, and `done`
-   * ends the stream. Only text blocks are ever sent. Thinking stays server-side.
+   * assistant text as the harness commits partial answers, `reset` clears
+   * any pre-tool draft text when a new assistant generation supersedes it,
+   * `message` always carries the authoritative final text once the run
+   * settles, and `done` ends the stream. Only text blocks are ever sent.
+   * Thinking stays server-side.
    */
   async function streamReply(res, conv, conversationId, prompt) {
     res.writeHead(200, {
@@ -367,14 +369,25 @@ export function createConversations(deps) {
 
     let settled = false;
     let sentText = "";
+    let sentGenKey = null;
     const watch = await conv.watch(BACKGROUND_CONTEXT);
     watch.start(async (call) => {
       if (settled || call.kind !== "value") return;
-      const partial = call.value.docs?.["pi.live"]?.generation?.message;
-      const text = assistantText(partial);
+      const live = call.value.docs?.["pi.live"];
+      const gen = live?.generation;
+      if (!gen) return;
+      const text = assistantText(gen.message);
+      const genKey = `${live?.run?.taskId ?? ""}:${gen.attempt ?? 0}`;
+
+      if (sentText.length > 0 && (genKey !== sentGenKey || !text.startsWith(sentText))) {
+        writeFrame("reset", {});
+        sentText = "";
+      }
+
       if (text.length > sentText.length && text.startsWith(sentText)) {
         writeFrame("delta", { text: text.slice(sentText.length) });
         sentText = text;
+        sentGenKey = genKey;
       }
     });
 

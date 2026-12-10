@@ -252,6 +252,62 @@ test("submitting with Accept: text/event-stream streams the reply progressively 
   }
 });
 
+test("tool-retry turns emit event: reset before the new generation so pre-tool draft text never duplicates", async () => {
+  const preToolDraft =
+    "Let me check the reference file first before I answer your question in full.";
+  const finalReply =
+    "Here is the grounded answer after the tool retry without any duplicated draft text.";
+  const server = await bootTestServer({
+    stubResponses: [
+      {
+        text: preToolDraft,
+        toolCalls: [{ name: "read", arguments: { path: "../outside-secret.txt" } }],
+      },
+      { text: finalReply },
+    ],
+    stubTokensPerSecond: 40,
+  });
+  try {
+    const jar = await registerUser(server, "Ada");
+    const { id } = await createConversation(server, jar);
+    const res = await streamSubmit(server, jar, id, "Please check the reference.");
+    const events = parseSse(await res.text());
+
+    const resetIdx = events.findIndex((frame) => frame.event === "reset");
+    assert.notEqual(
+      resetIdx,
+      -1,
+      `expected an event: reset frame after pre-tool draft, got: ${JSON.stringify(events)}`,
+    );
+
+    const deltasBeforeReset = events
+      .slice(0, resetIdx)
+      .filter((frame) => frame.event === "delta")
+      .map((frame) => frame.data.text)
+      .join("");
+    assert.ok(
+      deltasBeforeReset.length > 0 && preToolDraft.startsWith(deltasBeforeReset),
+      `expected pre-tool draft deltas before reset, got: ${JSON.stringify(events)}`,
+    );
+
+    const deltasAfterReset = events
+      .slice(resetIdx + 1)
+      .filter((frame) => frame.event === "delta")
+      .map((frame) => frame.data.text)
+      .join("");
+    assert.ok(
+      deltasAfterReset.length > 0 && finalReply.startsWith(deltasAfterReset),
+      `expected retry reply deltas after reset, got: ${JSON.stringify(events)}`,
+    );
+
+    const message = events.find((frame) => frame.event === "message");
+    assert.equal(message?.data?.text, finalReply);
+    assert.equal(events[events.length - 1]?.event, "done");
+  } finally {
+    await server.close();
+  }
+});
+
 test("onboarding creates Welcome to Satori, marks onboarded: true, and persists", async () => {
   const server = await bootTestServer();
   try {
