@@ -87,16 +87,26 @@ function createRegistrationGate(config) {
     return entry;
   }
 
+  function rateLimitedResult(ip) {
+    if (failureBudget(ip).count >= maxFailed) {
+      return {
+        ok: false,
+        status: 429,
+        error: "Too many failed attempts. Try again later.",
+      };
+    }
+    return null;
+  }
+
+  function recordFailure(ip) {
+    failureBudget(ip).count += 1;
+  }
+
   return {
     policy,
     checkRegistration(attempt) {
-      if (failureBudget(attempt.ip).count >= maxFailed) {
-        return {
-          ok: false,
-          status: 429,
-          error: "Too many failed attempts. Try again later.",
-        };
-      }
+      const limited = rateLimitedResult(attempt.ip);
+      if (limited) return limited;
       if (policy.mode === "closed") {
         return {
           ok: false,
@@ -108,7 +118,7 @@ function createRegistrationGate(config) {
 
       const presented = typeof attempt.inviteCode === "string" ? attempt.inviteCode : "";
       if (presented.length === 0 || !codeMatches(presented, codes)) {
-        failures.get(attempt.ip).count += 1;
+        recordFailure(attempt.ip);
         return {
           ok: false,
           status: 403,
@@ -117,6 +127,10 @@ function createRegistrationGate(config) {
       }
       return { ok: true };
     },
+    checkSignIn(ip) {
+      return rateLimitedResult(ip) ?? { ok: true };
+    },
+    recordFailure,
   };
 }
 
@@ -181,9 +195,17 @@ function parseCookies(header) {
   return cookies;
 }
 
-function sessionCookie(token) {
+function isSecureRequest(req) {
+  if (req?.socket?.encrypted) return true;
+  const proto = req?.headers?.["x-forwarded-proto"];
+  if (typeof proto !== "string") return false;
+  return proto.split(",")[0].trim().toLowerCase() === "https";
+}
+
+function sessionCookie(token, secure = false) {
   const maxAge = token === "" ? 0 : Math.floor(SESSION_TTL_MS / 1000);
-  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
+  const secureAttr = secure ? "; Secure" : "";
+  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secureAttr}`;
 }
 
 function sessionTokenFrom(req) {
@@ -461,6 +483,14 @@ export function openAuth(options) {
       return gate.checkRegistration(attempt);
     },
 
+    checkSignIn(ip) {
+      return gate.checkSignIn(ip);
+    },
+
+    recordFailure(ip) {
+      gate.recordFailure(ip);
+    },
+
     register(name, pin) {
       const trimmed = String(name ?? "").trim();
       const key = nameKey(trimmed);
@@ -545,12 +575,15 @@ export function openAuth(options) {
       return this.ownerOf(conversationIdValue) === userId;
     },
 
-    establishSession(res, user) {
-      res.setHeader("Set-Cookie", sessionCookie(issueSessionToken(secret, user.id)));
+    establishSession(res, user, req) {
+      res.setHeader(
+        "Set-Cookie",
+        sessionCookie(issueSessionToken(secret, user.id), isSecureRequest(req)),
+      );
     },
 
-    clearSession(res) {
-      res.setHeader("Set-Cookie", sessionCookie(""));
+    clearSession(res, req) {
+      res.setHeader("Set-Cookie", sessionCookie("", isSecureRequest(req)));
     },
 
     userFromRequest(req) {
