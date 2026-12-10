@@ -749,23 +749,64 @@ async function refreshConversationList() {
 
 /* ---------- Streaming ---------- */
 
-/** Reads a text/event-stream response body, invoking onEvent per frame. */
+/** Reads a text/event-stream response body per WHATWG SSE framing, invoking onEvent per frame. */
 async function readSse(res, onEvent) {
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let eventType = "";
+  let dataLines = [];
+
+  const dispatch = () => {
+    if (dataLines.length > 0) {
+      const event = eventType || "message";
+      const rawData = dataLines.join("\n");
+      eventType = "";
+      dataLines = [];
+      onEvent(event, JSON.parse(rawData || "{}"));
+      return;
+    }
+    eventType = "";
+    dataLines = [];
+  };
+
+  const processLines = (final) => {
+    // Normalize CRLF and non-trailing CR to LF; hold a trailing CR until the
+    // next chunk arrives so a split CRLF is never misread as two line breaks.
+    buffer = buffer.replace(/\r\n/g, "\n");
+    buffer = final ? buffer.replace(/\r/g, "\n") : buffer.replace(/\r(?!$)/g, "\n");
+
+    let newline;
+    while ((newline = buffer.indexOf("\n")) !== -1) {
+      const line = buffer.slice(0, newline);
+      buffer = buffer.slice(newline + 1);
+      if (line === "") {
+        dispatch();
+      } else if (line.startsWith(":")) {
+        continue;
+      } else {
+        const colon = line.indexOf(":");
+        const field = colon === -1 ? line : line.slice(0, colon);
+        let value = colon === -1 ? "" : line.slice(colon + 1);
+        if (value.startsWith(" ")) value = value.slice(1);
+        if (field === "event") {
+          eventType = value;
+        } else if (field === "data") {
+          dataLines.push(value);
+        }
+      }
+    }
+  };
+
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let boundary;
-    while ((boundary = buffer.indexOf("\n\n")) !== -1) {
-      const frame = buffer.slice(0, boundary);
-      buffer = buffer.slice(boundary + 2);
-      const event = /^event: (.*)$/m.exec(frame)?.[1] ?? "message";
-      const data = JSON.parse(/^data: (.*)$/m.exec(frame)?.[1] ?? "{}");
-      onEvent(event, data);
+    if (done) {
+      buffer += decoder.decode();
+      processLines(true);
+      break;
     }
+    buffer += decoder.decode(value, { stream: true });
+    processLines(false);
   }
 }
 
@@ -809,6 +850,8 @@ async function send(prompt) {
       if (event === "delta") {
         bubble.textContent += data.text ?? "";
         els.messages.scrollTop = els.messages.scrollHeight;
+      } else if (event === "reset") {
+        bubble.textContent = "";
       } else if (event === "message") {
         bubble.textContent = data.text ?? "";
       } else if (event === "done") {
