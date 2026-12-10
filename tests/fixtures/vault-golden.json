@@ -157,6 +157,121 @@
           "expect_counts": { "signals": 1, "signal_events": 1 }
         }
       ]
+    },
+    {
+      "name": "active_theme_dream_recurrence_and_status",
+      "steps": [
+        {
+          "action": "log_signal",
+          "args": {
+            "theme": "Harbor image",
+            "layer": "dream",
+            "summary": "First quiet appearance.",
+            "session_date": "2026-01-10",
+            "idempotency_key": "golden-dream-1"
+          },
+          "expect": {
+            "status": "logged",
+            "layer": "dream",
+            "recurrence_count": 1
+          },
+          "expect_counts": { "signals": 1, "signal_events": 1 }
+        },
+        {
+          "action": "log_signal",
+          "args": {
+            "theme": "Perfectionism as armor",
+            "layer": "signal",
+            "summary": "Polishing work.",
+            "session_date": "2026-01-11",
+            "idempotency_key": "golden-sig-1"
+          },
+          "expect": {
+            "status": "logged",
+            "layer": "signal",
+            "recurrence_count": 1
+          },
+          "expect_counts": { "signals": 2, "signal_events": 2 }
+        },
+        {
+          "action": "log_signal",
+          "args": {
+            "theme": "Harbor image",
+            "layer": "dream",
+            "summary": "Second appearance with same canonical theme.",
+            "session_date": "2026-01-12",
+            "idempotency_key": "golden-dream-2"
+          },
+          "expect": {
+            "status": "logged",
+            "layer": "dream",
+            "recurrence_count": 2
+          },
+          "expect_counts": { "signals": 2, "signal_events": 3 }
+        },
+        {
+          "action": "log_signal",
+          "args": {
+            "theme": "Harbor image",
+            "layer": "dream",
+            "summary": "Third appearance reaches pattern threshold.",
+            "session_date": "2026-01-13",
+            "idempotency_key": "golden-dream-3"
+          },
+          "expect": {
+            "status": "logged",
+            "layer": "dream",
+            "recurrence_count": 3
+          },
+          "expect_counts": { "signals": 2, "signal_events": 4 }
+        },
+        {
+          "action": "status",
+          "expect_active_themes": ["Harbor image", "Perfectionism as armor"],
+          "expect_dream_hint": { "theme": "Harbor image", "recurrence_count": 3, "action_hint": "name_pattern_gently" },
+          "expect_counts": { "signals": 2, "signal_events": 4 }
+        }
+      ]
+    }
+  ],
+  "graduation_signal_cases": [
+    {
+      "name": "no_history",
+      "themes": [],
+      "expected": { "status": "no_history", "source": null, "themes": [] }
+    },
+    {
+      "name": "in_progress_dormant_low_count",
+      "themes": [
+        { "theme": "Brief note", "layer": "signal", "recurrence_count": 2, "movement": "dormant" }
+      ],
+      "expected": { "status": "in_progress", "source": null, "themes": [] }
+    },
+    {
+      "name": "dormancy_only",
+      "themes": [
+        { "theme": "Once-central grief", "layer": "pattern", "recurrence_count": 3, "movement": "dormant" }
+      ],
+      "expected": { "status": "graduation_window", "source": "dormancy", "themes": ["Once-central grief"] }
+    },
+    {
+      "name": "explicit_only",
+      "themes": [
+        { "theme": "needing this space less", "layer": "graduation", "recurrence_count": 1, "movement": "shifting" }
+      ],
+      "expected": { "status": "graduation_window", "source": "explicit", "themes": ["needing this space less"] }
+    },
+    {
+      "name": "both_dormancy_and_explicit",
+      "themes": [
+        { "theme": "Once-central grief", "layer": "pattern", "recurrence_count": 4, "movement": "dormant" },
+        { "theme": "needing this space less", "layer": "graduation", "recurrence_count": 1, "movement": "shifting" }
+      ],
+      "expected": {
+        "status": "graduation_window",
+        "source": "both",
+        "themes": ["Once-central grief", "needing this space less"]
+      }
     }
   ],
   "sanitization_cases": [

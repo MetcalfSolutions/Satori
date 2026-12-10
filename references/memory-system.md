@@ -32,12 +32,12 @@ To prevent sensitive emotional and psychological reflections from being silently
 
 ### CLI Quick Reference (`scripts/satori_memory.py`)
 When shell execution is available and the user has not requested ephemeral mode:
-- **Check existing memory**: `python scripts/satori_memory.py status`
+- **Check existing memory**: `python scripts/satori_memory.py status` — surfaces active signals, `active_themes` (canonical theme names), and the `dream_watch` queue.
 - **Initialize vault**: `python scripts/satori_memory.py init [--local | --global] [--allow-synced]`
-- **Record a structural signal/pattern**: `python scripts/satori_memory.py log-signal --theme "<theme>" --layer [signal|theme|pattern|dream] --summary "<structural pattern <=500 chars>"`
+- **Record a structural signal/pattern**: `python scripts/satori_memory.py log-signal --theme "<theme>" --layer [signal|theme|pattern|dream|graduation] --summary "<structural pattern <=500 chars>"` — inspect `status` (`active_themes`) first and reuse canonical theme names so recurrence counts (`1 → 2 → 3`) increment rather than coining new single-occurrence poetic strings every turn. Use `--layer graduation` with consent when the person explicitly names an autonomy or outgrowing milestone.
 - **Search longitudinal history**: `python scripts/satori_memory.py search --query "<keyword>" --limit 5`
 - **Review what Satori remembers**: `python scripts/satori_memory.py review [--json] [--limit N]` — human-readable active themes, Dream-Layer recurrence counts, timestamps, and record IDs (data-only: no raw conversation transcripts are ever stored or printed), so the user can inspect the vault and run `forget --id <id>` on any record.
-- **Graduation Signal (arc)**: `python scripts/satori_memory.py arc [--json]` — surfaces longitudinal movement across recurring themes (emerging / shifting / stabilized / dormant) as a gentle, non-coercive Graduation Signal honoring the principle that Satori is built to be outgrown. The data-only movement counts travel with Continuity Notes via the optional `arc:` field (`export-note` / `import-note`).
+- **Graduation Signal (arc)**: `python scripts/satori_memory.py arc [--json]` — surfaces longitudinal movement across recurring themes (emerging / shifting / stabilized / dormant) as a gentle, non-coercive Graduation Signal (`source`: `"dormancy"`, `"explicit"`, or `"both"`) honoring the principle that Satori is built to be outgrown. The data-only movement counts travel with Continuity Notes via the optional `arc:` field (`export-note` / `import-note`).
 - **User-initiated deletion (Right to be Forgotten)**:
   - Single theme/session/ID: `python scripts/satori_memory.py forget --theme "<substring>"` (executes `PRAGMA secure_delete = ON` + `PRAGMA wal_checkpoint(TRUNCATE)` + `VACUUM`)
   - Full vault wipe: `python scripts/satori_memory.py purge --all --confirm`
@@ -113,6 +113,7 @@ The Dream Layer is Satori's background attention layer, operating on the clinica
 - The person labels something *"fine"* or *"already handled"* while their language carries unmistakable tension.
 
 ### Recurrence Counter Rules (`1 → 2 → 3`)
+Always inspect `status` (`active_themes`) before logging and reuse the existing canonical theme name when the same unresolved thread returns — coining a new poetic phrase each turn leaves every entry stuck at `count = 1` instead of advancing `1 → 2 → 3`.
 
 | Appearance Count | Behavioral Rule |
 |---|---|

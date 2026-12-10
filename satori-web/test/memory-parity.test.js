@@ -18,9 +18,12 @@ import {
 import {
   ALLOWED_LAYERS,
   DORMANT_DAYS_THRESHOLD,
+  HOST_MEMORY_INSTRUCTIONS,
   MAX_NOTE_CHARS,
   MAX_SUMMARY_CHARS,
   REVIEW_SUMMARY_PREVIEW_CHARS,
+  arcPayload,
+  buildGraduationSignal,
   classifyThemeMovement,
   connectDb,
   ensureVault,
@@ -28,6 +31,7 @@ import {
   logSignal,
   migrateSchema,
   sanitizeSummary,
+  statusPayload,
 } from "../src/vault.js";
 
 /** A valid data-only continuity note, as export-note produces. */
@@ -580,12 +584,24 @@ test("declarative vault contract and golden fixtures match Node vault runtime", 
         const outcome = forgetEntries(vaultDir, { id: lastId });
         assert.equal(outcome.error, undefined);
         res = outcome.payload;
+      } else if (step.action === "status") {
+        res = statusPayload(vaultDir);
       } else {
         assert.fail(`Unknown golden action: ${step.action}`);
       }
 
-      for (const [k, expectedVal] of Object.entries(step.expect)) {
+      for (const [k, expectedVal] of Object.entries(step.expect ?? {})) {
         assert.equal(res[k], expectedVal, `${seq.name} ${k}: ${res[k]} !== ${expectedVal}`);
+      }
+      if (step.expect_active_themes !== undefined) {
+        assert.deepEqual(res.active_themes, step.expect_active_themes);
+      }
+      if (step.expect_dream_hint !== undefined) {
+        const hintSpec = step.expect_dream_hint;
+        const match = res.dream_watch.find((d) => d.theme === hintSpec.theme);
+        assert.ok(match, `expected dream_watch entry for ${hintSpec.theme}`);
+        assert.equal(match.recurrence_count, hintSpec.recurrence_count);
+        assert.equal(match.action_hint, hintSpec.action_hint);
       }
 
       const db = connectDb(vaultDir);
@@ -597,6 +613,13 @@ test("declarative vault contract and golden fixtures match Node vault runtime", 
       } finally {
         db.close();
       }
+    }
+  }
+
+  for (const gc of golden.graduation_signal_cases) {
+    const actual = buildGraduationSignal(gc.themes);
+    for (const [k, expectedVal] of Object.entries(gc.expected)) {
+      assert.deepEqual(actual[k], expectedVal, `graduation case ${gc.name} ${k}`);
     }
   }
 });
@@ -669,4 +692,104 @@ test("SatoriWeb auto-migrates v1 vault with 0600 .bak backup on first open and i
   assert.equal(repeat.migrated, false);
   const filesAfter = await fs.readdir(vaultDir);
   assert.equal(filesAfter.filter((f) => f.startsWith("index.db.") && f.endsWith(".bak")).length, 1);
+});
+
+test("buildGraduationSignal and arcPayload report dormancy, explicit, and both sources", async () => {
+  const daysAgoIso = (n) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+
+  // Explicit only
+  const vExplicit = path.join(await tempDir(), "grad-explicit");
+  logSignal(vExplicit, {
+    theme: "needing this space less",
+    layer: "graduation",
+    summary: "User named steady footing.",
+    session_date: daysAgoIso(0),
+  });
+  const arcExp = arcPayload(vExplicit);
+  assert.equal(arcExp.graduation_signal.status, "graduation_window");
+  assert.equal(arcExp.graduation_signal.source, "explicit");
+  assert.deepEqual(arcExp.graduation_signal.themes, ["needing this space less"]);
+  assert.ok(arcExp.graduation_signal.message.includes("No action is needed"));
+
+  // Dormancy only
+  const vDormant = path.join(await tempDir(), "grad-dormant");
+  for (const d of [95, 90, 85]) {
+    logSignal(vDormant, {
+      theme: "Once-central grief",
+      layer: "pattern",
+      summary: "Kept returning.",
+      session_date: daysAgoIso(d),
+    });
+  }
+  const arcDorm = arcPayload(vDormant);
+  assert.equal(arcDorm.graduation_signal.status, "graduation_window");
+  assert.equal(arcDorm.graduation_signal.source, "dormancy");
+  assert.deepEqual(arcDorm.graduation_signal.themes, ["Once-central grief"]);
+
+  // Both
+  const vBoth = path.join(await tempDir(), "grad-both");
+  for (const d of [95, 90, 85]) {
+    logSignal(vBoth, {
+      theme: "Once-central grief",
+      layer: "pattern",
+      summary: "Kept returning.",
+      session_date: daysAgoIso(d),
+    });
+  }
+  logSignal(vBoth, {
+    theme: "standing on own feet",
+    layer: "graduation",
+    summary: "Explicit autonomy milestone.",
+    session_date: daysAgoIso(0),
+  });
+  const arcBoth = arcPayload(vBoth);
+  assert.equal(arcBoth.graduation_signal.status, "graduation_window");
+  assert.equal(arcBoth.graduation_signal.source, "both");
+  assert.deepEqual(
+    new Set(arcBoth.graduation_signal.themes),
+    new Set(["Once-central grief", "standing on own feet"]),
+  );
+
+  // Unit check on buildGraduationSignal when in_progress / no_history
+  assert.equal(buildGraduationSignal([]).source, null);
+  assert.equal(
+    buildGraduationSignal([{ theme: "x", layer: "signal", recurrence_count: 1, movement: "shifting" }]).source,
+    null,
+  );
+});
+
+test("statusPayload surfaces active_themes and guides Dream-Layer recurrence reuse", async () => {
+  const vaultDir = path.join(await tempDir(), "status-active-themes");
+  assert.deepEqual(statusPayload(vaultDir).active_themes, []);
+
+  logSignal(vaultDir, {
+    theme: "Harbor image",
+    layer: "dream",
+    summary: "First appearance.",
+    session_date: "2026-01-10",
+  });
+  logSignal(vaultDir, {
+    theme: "Perfectionism as armor",
+    layer: "signal",
+    summary: "Polishing work.",
+    session_date: "2026-01-11",
+  });
+
+  const status1 = statusPayload(vaultDir);
+  assert.deepEqual(
+    new Set(status1.active_themes),
+    new Set(["Harbor image", "Perfectionism as armor"]),
+  );
+
+  logSignal(vaultDir, {
+    theme: "Harbor image",
+    layer: "dream",
+    summary: "Second appearance.",
+    session_date: "2026-01-12",
+  });
+  const status2 = statusPayload(vaultDir);
+  const dreamEntry = status2.dream_watch.find((d) => d.theme === "Harbor image");
+  assert.equal(dreamEntry.recurrence_count, 2);
+  assert.equal(dreamEntry.action_hint, "gentle_bridge_if_relevant");
+  assert.ok(HOST_MEMORY_INSTRUCTIONS.includes("active_themes"));
 });

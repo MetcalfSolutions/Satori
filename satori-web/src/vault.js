@@ -157,30 +157,58 @@ function summarizeMovements(themes) {
  * opens when themes that once recurred strongly (count >= 3) have gone
  * quiet.
  */
-function buildGraduationSignal(themes) {
-  const quietIntegrations = themes.filter(
-    (theme) => theme.movement === "dormant" && theme.recurrence_count >= 3,
-  );
+export function buildGraduationSignal(themes) {
   if (themes.length === 0) {
     return {
       status: "no_history",
+      source: null,
       themes: [],
       message: "No longitudinal themes recorded yet; there is nothing to outgrow.",
     };
   }
-  if (quietIntegrations.length > 0) {
-    return {
-      status: "graduation_window",
-      themes: quietIntegrations.map((theme) => theme.theme),
-      message:
+  const quietIntegrations = themes.filter(
+    (theme) => theme.movement === "dormant" && theme.recurrence_count >= 3,
+  );
+  const explicitGraduations = themes.filter((theme) => theme.layer === "graduation");
+  if (quietIntegrations.length > 0 || explicitGraduations.length > 0) {
+    let source;
+    let message;
+    if (quietIntegrations.length > 0 && explicitGraduations.length > 0) {
+      source = "both";
+      message =
+        "You named a milestone of needing this space less, alongside once-strong themes " +
+        "that have now been quiet for a while. Satori is built to be outgrown. " +
+        "No action is needed; keep whichever companion serves you.";
+    } else if (explicitGraduations.length > 0) {
+      source = "explicit";
+      message =
+        "You named a season of steadier footing and needing this space less. " +
+        "Satori is built to be outgrown. No action is needed; keep whichever " +
+        "companion serves you.";
+    } else {
+      source = "dormancy";
+      message =
         "Themes that once recurred strongly have now been quiet for a while. " +
         "If that quiet reflects movement rather than avoidance, this may be a season " +
         "where Satori's support is meant to be outgrown. No action is needed; keep " +
-        "whichever companion serves you.",
+        "whichever companion serves you.";
+    }
+    const mergedThemes = [
+      ...new Set([
+        ...quietIntegrations.map((theme) => theme.theme),
+        ...explicitGraduations.map((theme) => theme.theme),
+      ]),
+    ];
+    return {
+      status: "graduation_window",
+      source,
+      themes: mergedThemes,
+      message,
     };
   }
   return {
     status: "in_progress",
+    source: null,
     themes: [],
     message: "Longitudinal movement is still in progress; no graduation signal yet.",
   };
@@ -667,7 +695,7 @@ export function logSignal(vaultDir, args) {
  * The vault's status, as `satori_memory.py status` reports it. Never creates
  * or touches a missing vault: an unread vault reports itself uninitialized.
  */
-function statusPayload(vaultDir) {
+export function statusPayload(vaultDir) {
   const dbPath = path.join(vaultDir, "index.db");
   if (!fs.existsSync(dbPath)) {
     return {
@@ -675,6 +703,7 @@ function statusPayload(vaultDir) {
       vault_dir: vaultDir,
       signals: [],
       dream_watch: [],
+      active_themes: [],
     };
   }
   const db = connectDb(vaultDir);
@@ -691,6 +720,10 @@ function statusPayload(vaultDir) {
           "WHERE layer = 'dream' ORDER BY recurrence_count DESC, updated_at DESC LIMIT 10",
       )
       .all();
+    const allThemeRows = db
+      .prepare("SELECT theme FROM signals ORDER BY recurrence_count DESC, updated_at DESC")
+      .all();
+    const activeThemes = [...new Set(allThemeRows.map((row) => String(row.theme)))];
     const dreamWatch = dreamRows.map((row) => ({
       ...row,
       action_hint:
@@ -700,7 +733,7 @@ function statusPayload(vaultDir) {
             ? "gentle_bridge_if_relevant"
             : "name_pattern_gently",
     }));
-    return { status: "ok", vault_dir: vaultDir, signals, dream_watch: dreamWatch };
+    return { status: "ok", vault_dir: vaultDir, signals, dream_watch: dreamWatch, active_themes: activeThemes };
   } finally {
     db.close();
   }
@@ -815,7 +848,7 @@ function reviewPayload(vaultDir, limit = 10) {
  * every theme's movement classification, per-status counts, and the gentle,
  * non-coercive graduation signal. Never creates a missing vault.
  */
-function arcPayload(vaultDir) {
+export function arcPayload(vaultDir) {
   let themes = [];
   let status = "empty";
   if (vaultExists(vaultDir)) {
@@ -1119,14 +1152,14 @@ export const HOST_MEMORY_INSTRUCTIONS = `
 
 This host has no shell, so \`scripts/satori_memory.py\` is unavailable. The signed-in person's memory lives in their own isolated vault, reachable only through these tools, which act for the person you are currently serving and cannot read or write anywhere else:
 
-- \`vault_status\` — the person's active signals and dream-layer watch (\`satori_memory.py status\`).
+- \`vault_status\` — the person's active signals, \`active_themes\` list, and dream-layer watch (\`satori_memory.py status\`).
 - \`vault_search\` — search their longitudinal history (\`search --query "<keyword>" --limit 5\`).
 - \`vault_log_signal\` — record a structural signal \`{theme, layer, summary}\` (\`log-signal\`).
 - \`vault_review\` — a human-readable review of everything remembered, with ids the person can ask you to forget (\`review\`).
-- \`vault_arc\` — the gentle, non-coercive Graduation Signal: how remembered themes are moving, surfacing (never pushing) when once-strong themes have gone quiet (\`arc\`).
+- \`vault_arc\` — the gentle, non-coercive Graduation Signal: how remembered themes are moving, surfacing (never pushing) when once-strong themes have gone quiet or an explicit \`graduation\` milestone was named (\`arc\`).
 - \`vault_forget\` — delete a record by id (or matching theme/session) when the person asks, with secure deletion (\`forget --id <id>\`).
 
-Follow \`references/memory-system.md\` exactly: consult the vault when continuity matters, never announcing "accessing memory"; write only with the person's consent — when they say "off the record" or "don't remember this", pass \`ephemeral: true\` so nothing is written, or do not call the tool at all; store structural patterns of at most 500 characters, never raw transcripts, third-party names, or unconsented disclosures; count dream-layer themes 1 → 2 → 3 before surfacing them.
+Follow \`references/memory-system.md\` exactly: consult the vault when continuity matters, never announcing "accessing memory"; inspect \`vault_status\` (\`active_themes\`) before logging and reuse existing canonical theme names so \`Dream-Layer\` (\`1 → 2 → 3\`) and pattern recurrence counts increment rather than coining new single-occurrence poetic theme strings every turn; log \`layer: "graduation"\` with consent when the person explicitly names an autonomy or outgrowing milestone; write only with the person's consent — when they say "off the record" or "don't remember this", pass \`ephemeral: true\` so nothing is written, or do not call the tool at all; store structural patterns of at most 500 characters, never raw transcripts, third-party names, or unconsented disclosures.
 `;
 
 /**
@@ -1144,9 +1177,10 @@ export function createVaultTools({ vaultRoot, userFor }) {
   const vaultStatus = defineTool({
     name: "vault_status",
     description:
-      "Check the signed-in person's Satori memory vault: active signals and the dream-layer watch, " +
-      "the equivalent of `python scripts/satori_memory.py status`. Read-only, and scoped to this " +
-      "person's vault only. Consult it when continuity matters, never announcing it.",
+      "Check the signed-in person's Satori memory vault: active signals, canonical `active_themes` names, " +
+      "and the dream-layer watch, the equivalent of `python scripts/satori_memory.py status`. Read-only, " +
+      "and scoped to this person's vault only. Consult it when continuity matters and before logging " +
+      "so existing `active_themes` can be reused, never announcing it.",
     parameters: obj({}),
     replay: "safe",
     async execute(_args, api) {
@@ -1163,14 +1197,17 @@ export function createVaultTools({ vaultRoot, userFor }) {
     description:
       "Record a structural signal to the signed-in person's memory vault, the equivalent of " +
       "`python scripts/satori_memory.py log-signal --theme \"<theme>\" --layer <layer> --summary \"<pattern>\"`. " +
-      "The vault is this person's alone; there is no way to write anywhere else. Consent-gated: when the " +
-      "person asks to stay off the record, pass ephemeral: true and nothing is written to disk. " +
-      "Summaries are structural patterns of at most 500 characters — never raw transcripts, " +
-      "third-party names, or unconsented disclosures.",
+      "Inspect `vault_status` (`active_themes`) first and reuse an existing canonical theme name whenever " +
+      "a thread recurs so Dream-Layer (`1 -> 2 -> 3`) and pattern recurrence counts increment rather than " +
+      "coining new single-occurrence poetic theme strings. The vault is this person's alone; there is no " +
+      "way to write anywhere else. Consent-gated: when the person asks to stay off the record, pass " +
+      "ephemeral: true and nothing is written to disk. Summaries are structural patterns of at most 500 " +
+      "characters — never raw transcripts, third-party names, or unconsented disclosures.",
     parameters: obj({
       theme: str({
         description:
-          "Short theme label, e.g. 'perfectionism as armor'. Repeats of the same theme recur and promote.",
+          "Canonical theme label, e.g. 'perfectionism as armor'. Check `vault_status` `active_themes` " +
+          "first and reuse an existing theme name when a thread recurs so counts increment and promote.",
       }),
       layer: str({
         pattern: LAYER_PATTERN,
@@ -1260,10 +1297,11 @@ export function createVaultTools({ vaultRoot, userFor }) {
     description:
       "The Graduation Signal: how the signed-in person's remembered themes are moving " +
       "(emerging, shifting, stabilized, dormant), and the gentle surfacing of a graduation window " +
-      "when themes that once recurred strongly have gone quiet. The equivalent of " +
-      "`python scripts/satori_memory.py arc`. Non-coercive by design: it only surfaces movement, " +
-      "it never pushes or demands action, and it is offered only when the person asks about their " +
-      "longer arc or where their inner work stands.",
+      "(reporting `source`: 'dormancy', 'explicit', or 'both') when once-strong themes have gone quiet " +
+      "or the person explicitly names an autonomy/outgrowing milestone (`layer: 'graduation'`). The " +
+      "equivalent of `python scripts/satori_memory.py arc`. Non-coercive by design: it only surfaces " +
+      "movement, it never pushes or demands action, and it is offered only when the person asks about " +
+      "their longer arc or where their inner work stands.",
     parameters: obj({}),
     replay: "safe",
     async execute(_args, api) {

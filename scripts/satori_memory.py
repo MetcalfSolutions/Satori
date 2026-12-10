@@ -146,28 +146,53 @@ def build_graduation_signal(themes: list[dict[str, Any]]) -> dict[str, Any]:
     Satori is built to be outgrown. The signal only *surfaces* longitudinal
     movement (stabilized, shifting, dormant); it never pushes, scores, or
     demands action. A graduation window opens when themes that once recurred
-    strongly (count >= 3) have gone quiet.
+    strongly (count >= 3) have gone quiet, or when the user explicitly names
+    an autonomy/graduation milestone (layer == "graduation").
     """
-    quiet_integrations = [t for t in themes if t["movement"] == "dormant" and t["recurrence_count"] >= 3]
     if not themes:
         return {
             "status": "no_history",
+            "source": None,
             "themes": [],
             "message": "No longitudinal themes recorded yet; there is nothing to outgrow.",
         }
-    if quiet_integrations:
-        return {
-            "status": "graduation_window",
-            "themes": [t["theme"] for t in quiet_integrations],
-            "message": (
+    quiet_integrations = [t for t in themes if t["movement"] == "dormant" and t["recurrence_count"] >= 3]
+    explicit_graduations = [t for t in themes if t["layer"] == "graduation"]
+    if quiet_integrations or explicit_graduations:
+        if quiet_integrations and explicit_graduations:
+            source = "both"
+            message = (
+                "You named a milestone of needing this space less, alongside once-strong themes "
+                "that have now been quiet for a while. Satori is built to be outgrown. "
+                "No action is needed; keep whichever companion serves you."
+            )
+        elif explicit_graduations:
+            source = "explicit"
+            message = (
+                "You named a season of steadier footing and needing this space less. "
+                "Satori is built to be outgrown. No action is needed; keep whichever "
+                "companion serves you."
+            )
+        else:
+            source = "dormancy"
+            message = (
                 "Themes that once recurred strongly have now been quiet for a while. "
                 "If that quiet reflects movement rather than avoidance, this may be a season "
                 "where Satori's support is meant to be outgrown. No action is needed; keep "
                 "whichever companion serves you."
-            ),
+            )
+        merged_themes = list(
+            dict.fromkeys([t["theme"] for t in quiet_integrations] + [t["theme"] for t in explicit_graduations])
+        )
+        return {
+            "status": "graduation_window",
+            "source": source,
+            "themes": merged_themes,
+            "message": message,
         }
     return {
         "status": "in_progress",
+        "source": None,
         "themes": [],
         "message": "Longitudinal movement is still in progress; no graduation signal yet.",
     }
@@ -762,7 +787,13 @@ class Vault:
 
     def status(self) -> dict[str, Any]:
         if not self.exists():
-            return {"status": "uninitialized", "vault_dir": str(self.vault_dir), "signals": [], "dream_watch": []}
+            return {
+                "status": "uninitialized",
+                "vault_dir": str(self.vault_dir),
+                "signals": [],
+                "dream_watch": [],
+                "active_themes": [],
+            }
 
         mig_req = self.migration_required()
         conn = self.connect()
@@ -774,8 +805,12 @@ class Vault:
             "SELECT id, theme, layer, summary, recurrence_count, session_date FROM signals "
             "WHERE layer = 'dream' ORDER BY recurrence_count DESC, updated_at DESC LIMIT 10"
         ).fetchall()
+        all_theme_rows = conn.execute(
+            "SELECT theme FROM signals ORDER BY recurrence_count DESC, updated_at DESC"
+        ).fetchall()
         conn.close()
 
+        active_themes = list(dict.fromkeys(str(r["theme"]) for r in all_theme_rows))
         payload: dict[str, Any] = {
             "status": "ok",
             "vault_dir": str(self.vault_dir),
@@ -787,6 +822,7 @@ class Vault:
                 }
                 for r in dream_rows
             ],
+            "active_themes": active_themes,
         }
         if mig_req:
             payload["migration_required"] = True
@@ -1182,8 +1218,11 @@ def cmd_arc(args: argparse.Namespace) -> int:
                 lines.append("")
         lines.append("Graduation Signal")
         lines.append(f"  Status: {graduation['status']}")
+        if graduation.get("source"):
+            lines.append(f"  Source: {graduation['source']}")
         if graduation["themes"]:
-            lines.append(f"  Quiet themes: {', '.join(graduation['themes'])}")
+            label = "Quiet themes" if graduation.get("source") == "dormancy" else "Themes"
+            lines.append(f"  {label}: {', '.join(graduation['themes'])}")
         lines.append(f"  {graduation['message']}")
         output = "\n".join(lines) + "\n"
 
@@ -1739,7 +1778,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_log.add_argument("--dir", default=argparse.SUPPRESS)
     p_log.add_argument("--local", action="store_true", default=argparse.SUPPRESS)
     p_log.add_argument("--allow-synced", action="store_true", default=argparse.SUPPRESS)
-    p_log.add_argument("--theme", required=True, help="Short structural theme title")
+    p_log.add_argument(
+        "--theme",
+        required=True,
+        help="Short structural theme title (inspect 'status' active_themes first and reuse canonical names)",
+    )
     p_log.add_argument(
         "--layer",
         required=True,
