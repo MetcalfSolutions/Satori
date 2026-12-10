@@ -448,6 +448,21 @@ def rebuild_markdown_files(vault_dir: pathlib.Path, conn: sqlite3.Connection, pa
     enforce_permissions(dream_path, is_dir=False)
 
 
+def resolve_session_date(session_date: str | None) -> tuple[str, bool]:
+    """Default omitted session_date to server today and clamp future dates."""
+    server_today = dt.date.today()
+    raw = session_date.strip() if isinstance(session_date, str) else ""
+    if not raw:
+        return server_today.isoformat(), False
+    try:
+        parsed = dt.date.fromisoformat(raw)
+    except ValueError as exc:
+        raise ValueError(f"Invalid session_date {raw!r}; expected YYYY-MM-DD") from exc
+    if parsed > server_today:
+        return server_today.isoformat(), True
+    return parsed.isoformat(), False
+
+
 class Vault:
     """Pure storage and domain engine for a single Satori memory vault directory."""
 
@@ -666,7 +681,7 @@ class Vault:
         clean_layer = layer.strip().lower()
         if clean_layer not in ALLOWED_LAYERS:
             raise ValueError(f"Invalid layer {clean_layer!r}; expected one of {ALLOWED_LAYERS}")
-        today = session_date or dt.date.today().isoformat()
+        today, date_clamped = resolve_session_date(session_date)
         now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         idem_key = idempotency_key.strip() if isinstance(idempotency_key, str) and idempotency_key.strip() else None
 
@@ -779,6 +794,8 @@ class Vault:
             "recurrence_count": new_count,
             "session_date": today,
         }
+        if date_clamped:
+            payload["date_clamped"] = True
         if idem_key is not None:
             payload["idempotency_key"] = idem_key
             payload["deduplicated"] = False

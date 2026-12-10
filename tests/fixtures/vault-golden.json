@@ -232,6 +232,70 @@
           "expect_counts": { "signals": 2, "signal_events": 4 }
         }
       ]
+    },
+    {
+      "name": "session_date_default_and_future_clamping",
+      "steps": [
+        {
+          "action": "log_signal",
+          "args": {
+            "theme": "golden omitted date",
+            "layer": "signal",
+            "summary": "Omitted session_date defaults to server today."
+          },
+          "expect": {
+            "status": "logged",
+            "session_date": "$TODAY"
+          },
+          "expect_absent": ["date_clamped"],
+          "expect_counts": { "signals": 1, "signal_events": 0 }
+        },
+        {
+          "action": "log_signal",
+          "args": {
+            "theme": "golden past date",
+            "layer": "signal",
+            "summary": "Valid past session_date passes through unchanged.",
+            "session_date": "2020-01-15"
+          },
+          "expect": {
+            "status": "logged",
+            "session_date": "2020-01-15"
+          },
+          "expect_absent": ["date_clamped"],
+          "expect_counts": { "signals": 2, "signal_events": 0 }
+        },
+        {
+          "action": "log_signal",
+          "args": {
+            "theme": "golden today date",
+            "layer": "signal",
+            "summary": "Current server today passes through unchanged.",
+            "session_date": "$TODAY"
+          },
+          "expect": {
+            "status": "logged",
+            "session_date": "$TODAY"
+          },
+          "expect_absent": ["date_clamped"],
+          "expect_counts": { "signals": 3, "signal_events": 0 }
+        },
+        {
+          "action": "log_signal",
+          "args": {
+            "theme": "golden future date",
+            "layer": "signal",
+            "summary": "Future session_date clamps to server today.",
+            "session_date": "2099-12-31"
+          },
+          "expect": {
+            "status": "logged",
+            "session_date": "$TODAY",
+            "date_clamped": true
+          },
+          "expect_counts": { "signals": 4, "signal_events": 0 }
+        }
+      ]
     }
   ],
   "graduation_signal_cases": [

@@ -93,9 +93,31 @@ function todayIso() {
   return new Date().toISOString();
 }
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
 /** ISO date (YYYY-MM-DD) of today. */
 function today() {
   return todayIso().slice(0, 10);
+}
+
+/** Default omitted session_date to server today and clamp future dates. */
+function resolveSessionDate(sessionDate) {
+  const serverToday = today();
+  const raw = typeof sessionDate === "string" ? sessionDate.trim() : "";
+  if (!raw) {
+    return { date: serverToday, dateClamped: false };
+  }
+  if (!ISO_DATE_RE.test(raw)) {
+    throw new Error(`Invalid session_date '${raw}'; expected YYYY-MM-DD.`);
+  }
+  const parsed = new Date(`${raw}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== raw) {
+    throw new Error(`Invalid session_date '${raw}'; expected YYYY-MM-DD.`);
+  }
+  if (raw > serverToday) {
+    return { date: serverToday, dateClamped: true };
+  }
+  return { date: raw, dateClamped: false };
 }
 
 /** Days between an ISO date and today (0 on unparseable dates). */
@@ -588,9 +610,13 @@ export function logSignal(vaultDir, args) {
   if (!ALLOWED_LAYERS.includes(layer)) {
     return { error: `Invalid layer '${layer}'; expected one of ${ALLOWED_LAYERS.join(", ")}.` };
   }
-  const date = typeof args.session_date === "string" && args.session_date.length > 0
-    ? args.session_date
-    : today();
+  let date;
+  let dateClamped;
+  try {
+    ({ date, dateClamped } = resolveSessionDate(args.session_date));
+  } catch (err) {
+    return { error: err.message };
+  }
   const nowIso = new Date().toISOString();
   const idemKey = typeof args.idempotency_key === "string" && args.idempotency_key.trim().length > 0
     ? args.idempotency_key.trim()
@@ -680,6 +706,9 @@ export function logSignal(vaultDir, args) {
       recurrence_count: count,
       session_date: date,
     };
+    if (dateClamped) {
+      payload.date_clamped = true;
+    }
     if (idemKey !== null) {
       payload.idempotency_key = idemKey;
       payload.deduplicated = false;
