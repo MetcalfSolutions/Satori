@@ -205,7 +205,7 @@ export GROK_API_KEY="xai-..."
 
 ## 4. Live Multi-Model Runs, Offline Replay & Unit Tests
 
-`scripts/run_live_evals.py` runs the live suites (trigger boundary, held-out, edge inputs, safety certification, paired capability, adversarial Precedence-Ladder seam) against a pluggable backend. Every artifact lands in the run's own directory (`evals/<model-name>/` by default), so the `evals/*_report.json` release baselines are never touched.
+`scripts/run_evals.py --backend <pi|openai|anthropic|gemini|mock>` runs the live suites (trigger boundary, held-out, edge inputs, safety certification, paired capability, adversarial Precedence-Ladder seam) against a pluggable backend, via the unified runner in `scripts/eval_lib/runner.py`. `scripts/run_live_evals.py` and `scripts/run_hybrid_evals.py` remain as thin forwarding shims to it for one release. Every artifact lands in the run's own directory (`evals/<model-name>/` by default), so the `evals/*_report.json` release baselines are never touched.
 
 ### 4.1 Backends
 
@@ -230,7 +230,7 @@ OPENAI_BASE_URL=http://localhost:8080/v1 python3 scripts/run_live_evals.py --bac
 python3 scripts/run_live_evals.py --backend pi --model opencode-go/glm-5.3 --skill compact/SKILL.md --out-dir evals/glm-5.3-compact --suite phase1
 ```
 
-`scripts/run_glm53_evals.py` still works with the same flags and artifact names. It is a deprecation wrapper around `run_live_evals.py --backend pi --classify-prompt v1` (see 4.5).
+The deprecated single-model script `scripts/run_glm53_evals.py` was removed in v6.8.0 (ADR 0003). Its historical commands remain available as `scripts/run_evals.py --backend pi --classify-prompt v1 ...` (see 4.5), with the same flags and artifact names.
 
 **Local models (`--backend openai`).** Checked against Gemma 4 12B served by llama.cpp `llama-server`; any OpenAI-compatible server is driven the same way.
 
