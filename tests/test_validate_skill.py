@@ -20,6 +20,7 @@ from validate_lib.checks import (  # noqa: E402
     check_crisis_sources,
     check_ecosystem_parser,
     check_install_command,
+    check_size_budgets,
     check_stale_versions,
     check_validator_checks_reconciliation,
 )
@@ -310,6 +311,19 @@ def test_ecosystem_parser_uses_injected_subprocess_runner(tmp_path: pathlib.Path
     res_fail = check_ecosystem_parser(ctx_fail)
     assert not res_fail.passed
     assert any("YAML parse error" in err for err in res_fail.errors)
+
+
+def test_size_budgets_enforces_compact_char_and_byte_caps(tmp_path: pathlib.Path) -> None:
+    root = _make_base_workspace(tmp_path)
+    _write_text(root / "SKILL.md", "ok\n")
+    _write_text(root / "references" / "core-compact.md", "ok\n")
+    # 7,799 characters, but 3-byte UTF-8 em-dashes push byte length > 7,800 bytes
+    _write_text(root / "compact" / "SKILL.md", ("a" * 7790) + ("—" * 9))
+
+    ctx = ValidationContext(root=root, today=dt.date(2026, 12, 10))
+    res = check_size_budgets(ctx)
+    assert not res.passed
+    assert any("byte ceiling exceeded" in err for err in res.errors)
 
 
 def test_runner_supports_single_check_and_verbose(tmp_path: pathlib.Path) -> None:

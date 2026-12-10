@@ -143,9 +143,14 @@ def check_size_budgets(ctx: ValidationContext) -> CheckResult:
     compact_skill = ctx.path("compact/SKILL.md")
     if compact_skill.exists():
         compact_chars = len(compact_skill.read_text(encoding="utf-8"))
+        compact_bytes = len(compact_skill.read_bytes().replace(b"\r\n", b"\n"))
         if compact_chars > compact_chars_ceiling:
             errors.append(
                 f"Compact SKILL.md character ceiling exceeded: {compact_chars} chars > {compact_chars_ceiling} chars"
+            )
+        if compact_bytes > compact_chars_ceiling:
+            errors.append(
+                f"Compact SKILL.md byte ceiling exceeded: {compact_bytes} bytes > {compact_chars_ceiling} bytes"
             )
 
     refs_dir = ctx.path("references")
