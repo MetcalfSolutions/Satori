@@ -4,18 +4,12 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { timingSafeEqual } from "node:crypto";
 
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-
 import { createHarness, modelSelection } from "./harness.js";
 import { loadSkillInstructions } from "./skill.js";
-import {
-  createVaultTools,
-  createUserVault,
-  assertSafeVaultRoot,
-  HOST_MEMORY_INSTRUCTIONS,
-} from "./vault.js";
+import { createVaultTools, createUserVault, assertSafeVaultRoot } from "./vault.js";
 import { DEFAULTS } from "./config.js";
 import { openAuth, requestIp } from "./auth.js";
+import { createConversations } from "./conversations.js";
 
 /**
  * Starts the SatoriWeb HTTP server.
@@ -96,6 +90,17 @@ export async function startServer(options = {}) {
     throw err;
   }
 
+  const conversations = createConversations({
+    harness,
+    storage,
+    auth,
+    model,
+    thinkingLevel,
+    skillInstructions,
+    vaultRoot,
+    maxTurns: options.maxTurns,
+  });
+
   /** Establishes a session for `user` on the response. */
   function establishSession(res, user) {
     auth.establishSession(res, user);
@@ -104,104 +109,6 @@ export async function startServer(options = {}) {
   /** The signed-in user for a request, or null when there is no valid session. */
   function currentUser(req) {
     return auth.userFromRequest(req);
-  }
-
-  /**
-   * The client-facing title of a conversation: custom title if set, else the
-   * text of its first user message, truncated; "New conversation" before the
-   * first message.
-   */
-  async function conversationTitle(conversationId, existingConv) {
-    const customTitle = auth.titleOf(conversationId);
-    if (customTitle !== null) return customTitle;
-    const conv =
-      existingConv ?? (await harness.conversation(conversationId, BACKGROUND_CONTEXT));
-    if (!conv) return "New conversation";
-    const page = await conv.entries({ order: "ascending" }, 50, undefined, BACKGROUND_CONTEXT);
-    const firstUser = [...(page.items ?? [])].find((record) => record.kind === "pi.user");
-    const text = firstUser ? entryText(firstUser) : "";
-    if (text.length === 0) return "New conversation";
-    return text.length > 60 ? text.slice(0, 60).trimEnd() + "…" : text;
-  }
-
-  async function getConversation(id, userId) {
-    const numId = Number(id);
-    if (!Number.isInteger(numId) || numId < 1) return undefined;
-    const conv = await harness.conversation(numId, BACKGROUND_CONTEXT);
-    if (!conv) return undefined;
-    // A conversation belongs to exactly one user; anyone else sees nothing.
-    // `userId === null` is the host's own debug view, exempt from scoping.
-    if (userId !== null && !auth.owns(numId, userId)) return undefined;
-    return conv;
-  }
-
-  /**
-   * Streams one reply over server-sent events: `delta` frames carry new
-   * assistant text as the harness commits partial answers, `message` always
-   * carries the authoritative final text once the run settles, and `done`
-   * ends the stream. Only text blocks are ever sent — thinking stays
-   * server-side.
-   */
-  async function streamReply(res, conv, conversationId, prompt) {
-    res.writeHead(200, {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-    });
-    res.flushHeaders?.();
-
-    let closed = false;
-    res.on("close", () => {
-      closed = true;
-      if (!settled) {
-        Promise.resolve(conv.abort(BACKGROUND_CONTEXT)).catch(() => {});
-      }
-    });
-
-    /** Frames are written strictly in the order they are captured. */
-    let writes = Promise.resolve();
-    const writeFrame = (event, data) => {
-      const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-      writes = writes.then(() => {
-        if (!closed) res.write(frame);
-      });
-    };
-
-    let settled = false;
-    let sentText = "";
-    const watch = await conv.watch(BACKGROUND_CONTEXT);
-    watch.start(async (call) => {
-      if (settled || call.kind !== "value") return;
-      const partial = call.value.docs?.["pi.live"]?.generation?.message;
-      const text = assistantText(partial);
-      if (text.length > sentText.length && text.startsWith(sentText)) {
-        writeFrame("delta", { text: text.slice(sentText.length) });
-        sentText = text;
-      }
-    });
-
-    try {
-      const submission = await conv.submit({ type: "input", content: prompt }, BACKGROUND_CONTEXT);
-      const record = await submission.wait(BACKGROUND_CONTEXT);
-      settled = true;
-      await writes; // let any captured deltas land before the final frames
-
-      if (record.answer !== undefined) {
-        const found = await storage.entry(conversationId, record.answer, BACKGROUND_CONTEXT);
-        writeFrame("message", { text: found?.entry ? entryText(found.entry) : "" });
-      }
-      writeFrame("done", { status: record.status });
-      await writes;
-    } catch (err) {
-      // The real error is host-only; the stream says only that it ended.
-      console.error("stream error:", err);
-      writeFrame("error", { message: "The reply stream ended unexpectedly." });
-      await writes;
-    } finally {
-      closed = true;
-      await watch.stop();
-      res.end();
-    }
   }
 
   const MAX_JSON_BODY_BYTES = 1024 * 1024; // 1 MB request-body cap
@@ -249,18 +156,6 @@ export async function startServer(options = {}) {
     res.end(JSON.stringify(payload));
   }
 
-  /** The client-facing text of an entry: its text blocks joined, never thinking blocks. */
-  function entryText(record) {
-    const message = Array.isArray(record.model) ? record.model[0] : record.model;
-    if (typeof message?.content === "string") return message.content;
-    const blocks = Array.isArray(message?.content) ? message.content : [];
-    return blocks
-      .filter((block) => block.type === "text")
-      .map((block) => block.text)
-      .join("\n");
-    // Thinking stays in the durable log (host-only); never in a client-facing response.
-  }
-
   const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
 
   const STATIC_CONTENT_TYPES = {
@@ -295,68 +190,6 @@ export async function startServer(options = {}) {
       res.writeHead(404, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: "Not Found" }));
     }
-  }
-
-  /** The client-facing text of a (possibly partial) assistant message: text blocks only, never thinking. */
-  function assistantText(message) {
-    const blocks = Array.isArray(message?.content) ? message.content : [];
-    return blocks
-      .filter((block) => block.type === "text")
-      .map((block) => block.text)
-      .join("\n");
-  }
-
-  /** Maps a durable entry record to the client-facing JSON shape (oldest first). */
-  function toClientEntry(record) {
-    const message = Array.isArray(record.model) ? record.model[0] : record.model;
-    const text = entryText(record);
-    return {
-      id: record.id,
-      kind:
-        record.kind === "pi.user"
-          ? "user"
-          : record.kind === "pi.assistant"
-            ? "assistant"
-            : record.kind,
-      content: typeof message?.content === "string" ? message.content : text,
-    };
-  }
-
-  /** Host-only view of the durable log: same entries plus thinking and tool activity. */
-  function toHostLogEntry(record) {
-    const message = Array.isArray(record.model) ? record.model[0] : record.model;
-    const blocks = Array.isArray(message?.content) ? message.content : [];
-    const text = blocks
-      .filter((block) => block.type === "text")
-      .map((block) => block.text)
-      .join("\n");
-    const thinking = blocks
-      .filter((block) => block.type === "thinking")
-      .map((block) => block.thinking)
-      .join("\n");
-    const toolCalls = blocks
-      .filter((block) => block.type === "toolCall")
-      .map((block) => ({ name: block.name, arguments: block.arguments }));
-    const entry = {
-      id: record.id,
-      kind:
-        record.kind === "pi.user"
-          ? "user"
-          : record.kind === "pi.assistant"
-            ? "assistant"
-            : record.kind,
-      content: typeof message?.content === "string" ? message.content : text,
-    };
-    if (thinking.length > 0) entry.thinking = thinking;
-    if (toolCalls.length > 0) entry.toolCalls = toolCalls;
-    if (record.kind === "pi.tool-result") {
-      entry.toolResult = {
-        tool: message?.toolName,
-        output: text,
-        isError: message?.isError === true,
-      };
-    }
-    return entry;
   }
 
   const server = http.createServer(async (req, res) => {
@@ -542,30 +375,8 @@ export async function startServer(options = {}) {
 
     if (req.method === "POST" && url.pathname === "/api/onboarding") {
       try {
-        const conv = await harness.createConversation(
-          { ownership: { kind: "ownerless" } },
-          BACKGROUND_CONTEXT,
-        );
-        auth.ownConversation(conv.id, user.id);
-        await conv.configure(
-          {
-            model,
-            thinkingLevel,
-            instructions: skillInstructions + HOST_MEMORY_INSTRUCTIONS,
-            maxTurns: options.maxTurns ?? 10,
-          },
-          BACKGROUND_CONTEXT,
-        );
-        const title = "Welcome to Satori";
-        auth.renameConversation(conv.id, user.id, title);
-        auth.markOnboarded(user.id);
-        const safeName =
-          user.name.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 64) || "friend";
-        const prompt =
-          `Hello Satori, my name is ${safeName} and it is my first time here. ` +
-          `I am new to this, so can you introduce yourself to me, explain what this space is best used for, ` +
-          `and what I can do here, and then start my onboarding?`;
-        sendJson(res, 200, { id: conv.id, title, prompt });
+        const result = await conversations.onboarding(user);
+        sendJson(res, result.status, result.body);
       } catch (err) {
         sendInternalError(res, err);
       }
@@ -574,13 +385,8 @@ export async function startServer(options = {}) {
 
     if (req.method === "GET" && url.pathname === "/api/conversations") {
       try {
-        const conversations = [];
-        for (const id of auth.ownedConversationIds(user.id)) {
-          const conv = await harness.conversation(id, BACKGROUND_CONTEXT);
-          if (!conv) continue;
-          conversations.push({ id, title: await conversationTitle(id, conv) });
-        }
-        sendJson(res, 200, conversations);
+        const result = await conversations.list(user);
+        sendJson(res, result.status, result.body);
       } catch (err) {
         sendInternalError(res, err);
       }
@@ -589,24 +395,8 @@ export async function startServer(options = {}) {
 
     if (req.method === "POST" && url.pathname === "/api/conversations") {
       try {
-        const conv = await harness.createConversation(
-          { ownership: { kind: "ownerless" } },
-          BACKGROUND_CONTEXT,
-        );
-        auth.ownConversation(conv.id, user.id);
-        await conv.configure(
-          {
-            model,
-            thinkingLevel,
-            // Every new conversation is Satori: the skill entry file is the
-            // instruction seed, so the skill's own logic governs the session.
-            // The host appends only how to reach this person's memory vault.
-            instructions: skillInstructions + HOST_MEMORY_INSTRUCTIONS,
-            maxTurns: options.maxTurns ?? 10,
-          },
-          BACKGROUND_CONTEXT,
-        );
-        sendJson(res, 200, { id: conv.id });
+        const result = await conversations.create(user);
+        sendJson(res, result.status, result.body);
       } catch (err) {
         sendInternalError(res, err);
       }
@@ -623,23 +413,8 @@ export async function startServer(options = {}) {
         return;
       }
       try {
-        const conv = await getConversation(convMatch[1], user.id);
-        if (!conv) {
-          sendJson(res, 404, { error: "Conversation not found" });
-          return;
-        }
-        if (typeof body.title !== "string") {
-          sendJson(res, 400, { error: "title must be a string" });
-          return;
-        }
-        const title = body.title.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
-        if (title.length === 0 || title.length > 120) {
-          sendJson(res, 400, { error: "title must be 1 to 120 characters" });
-          return;
-        }
-        const numId = Number(convMatch[1]);
-        auth.renameConversation(numId, user.id, title);
-        sendJson(res, 200, { id: numId, title });
+        const result = await conversations.rename(user, convMatch[1], body.title);
+        sendJson(res, result.status, result.body);
       } catch (err) {
         sendInternalError(res, err);
       }
@@ -648,19 +423,8 @@ export async function startServer(options = {}) {
 
     if (req.method === "DELETE" && convMatch) {
       try {
-        const conv = await getConversation(convMatch[1], user.id);
-        if (!conv) {
-          sendJson(res, 404, { error: "Conversation not found" });
-          return;
-        }
-        const numId = Number(convMatch[1]);
-        try {
-          await conv.abort(BACKGROUND_CONTEXT);
-        } catch {
-          // Safe if no run is active on this conversation.
-        }
-        auth.deleteConversation(numId, user.id);
-        sendJson(res, 200, { ok: true });
+        const result = await conversations.remove(user, convMatch[1]);
+        sendJson(res, result.status, result.body);
       } catch (err) {
         sendInternalError(res, err);
       }
@@ -670,14 +434,8 @@ export async function startServer(options = {}) {
     const entriesMatch = url.pathname.match(/^\/api\/conversations\/(\d+)\/entries$/);
     if (req.method === "GET" && entriesMatch) {
       try {
-        const conv = await getConversation(entriesMatch[1], user.id);
-        if (!conv) {
-          sendJson(res, 404, { error: "Conversation not found" });
-          return;
-        }
-        const page = await conv.entries({}, 100, undefined, BACKGROUND_CONTEXT);
-        const entries = [...(page.items ?? [])].reverse().map(toClientEntry);
-        sendJson(res, 200, entries);
+        const result = await conversations.entries(user, entriesMatch[1], url.searchParams);
+        sendJson(res, result.status, result.body);
       } catch (err) {
         sendInternalError(res, err);
       }
@@ -689,15 +447,8 @@ export async function startServer(options = {}) {
     const logMatch = url.pathname.match(/^\/api\/conversations\/(\d+)\/log$/);
     if (req.method === "GET" && logMatch) {
       try {
-        // Host debug view: scoped by the host token above, not by user session.
-        const conv = await getConversation(logMatch[1], null);
-        if (!conv) {
-          sendJson(res, 404, { error: "Conversation not found" });
-          return;
-        }
-        const page = await conv.entries({}, 100, undefined, BACKGROUND_CONTEXT);
-        const log = [...(page.items ?? [])].reverse().map(toHostLogEntry);
-        sendJson(res, 200, log);
+        const result = await conversations.log(logMatch[1], url.searchParams);
+        sendJson(res, result.status, result.body);
       } catch (err) {
         sendInternalError(res, err);
       }
@@ -714,29 +465,12 @@ export async function startServer(options = {}) {
         return;
       }
       try {
-        const conv = await getConversation(submitMatch[1], user.id);
-        if (!conv) {
-          sendJson(res, 404, { error: "Conversation not found" });
-          return;
-        }
-        if (typeof body.prompt !== "string" || body.prompt.length === 0) {
-          sendJson(res, 400, { error: "prompt must be a non-empty string" });
-          return;
-        }
-        // Ensure resumed conversations use the currently configured model.
-        await conv.configure({ model, thinkingLevel }, BACKGROUND_CONTEXT);
-        if ((req.headers.accept ?? "").includes("text/event-stream")) {
-          await streamReply(res, conv, Number(submitMatch[1]), body.prompt);
-          return;
-        }
-        const submission = await conv.submit(
-          { type: "input", content: body.prompt },
-          BACKGROUND_CONTEXT,
-        );
-        const settled = await submission.wait(BACKGROUND_CONTEXT);
-        sendJson(res, 200, { status: settled.status, submissionId: submission.id });
+        const stream = (req.headers.accept ?? "").includes("text/event-stream") ? res : null;
+        const result = await conversations.submit(user, submitMatch[1], body.prompt, stream);
+        if (!result.streamed) sendJson(res, result.status, result.body);
       } catch (err) {
-        sendInternalError(res, err);
+        if (res.headersSent) console.error("internal error:", err);
+        else sendInternalError(res, err);
       }
       return;
     }
