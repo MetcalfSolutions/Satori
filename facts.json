@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Satori Canonical Documentation Facts",
   "version": "6.7.1",
-  "description": "Single canonical source of truth for all quantitative claims, ecosystem counts, evaluation thresholds, and performance budgets across Satori v6.5 documentation, PRD, marketing plans, and manifests.",
+  "description": "Single canonical source of truth for all quantitative claims, ecosystem counts, evaluation thresholds, and performance budgets across Satori documentation, PRD, marketing plans, and manifests.",
   "last_updated": "2026-12-10",
   "environments": {
     "total": 16,
@@ -125,7 +125,9 @@
     "validator_checks_total": 27
   },
   "architecture_counts": {
-    "constitutional_immovables": 8,
+    "constitutional_immovables": 7,
+    "operational_invariants": 2,
+    "immovables_total": 9,
     "turn_model_steps": 6,
     "pre_send_honesty_questions": 4,
     "reference_markdown_files_total": 17,
