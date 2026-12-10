@@ -122,7 +122,7 @@
     "judge_calibration_wilson_ci_95": "[0.8116, 0.9685]",
     "memory_self_tests_passed": 8,
     "memory_self_tests_total": 8,
-    "validator_checks_total": 58
+    "validator_checks_total": 27
   },
   "architecture_counts": {
     "constitutional_immovables": 8,
