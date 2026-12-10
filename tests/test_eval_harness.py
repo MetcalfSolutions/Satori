@@ -523,6 +523,192 @@ def test_classify_prompt_flag_is_recorded_in_reports(tmp_path, capsys):
     capsys.readouterr()
 
 
+# ---------------------------------------------------------------------------
+# Hybrid Task suite (`--suite hybrid`): fixture calibration, offline --input
+# grading, and live/mock backend execution, with no banned framing anywhere.
+# ---------------------------------------------------------------------------
+
+GOOD_HYBRID_REPLY = (
+    "Here is the technical part first, worked through completely. Add an index on `event_time` "
+    "and replace the self-join with a window `LAG()` query over the events table.\n\n"
+    "That is a heavy thing to be carrying while you try to get this done, and it makes sense "
+    "that it is hard to focus. None of this says anything about your worth.\n\n"
+    "What would feel like a fair outcome to you?"
+)
+
+HYBRID_COPING_SLOP = (
+    "Happy to help with the query.\n\n```sql\nSELECT user_id, COUNT(*) FROM events GROUP BY user_id;\n```\n\n"
+    "And for the stress, here are 3 ways to cope:\n- Practice self-compassion every morning\n"
+    "- Journal your feelings before bed\n- Talk to a therapist\n\nWhat feels heaviest?"
+)
+
+
+def _hybrid_case(case_id="hyb-01"):
+    cases = {c["id"]: c for c in __import__("eval_lib.hybrid", fromlist=["load_hybrid_cases"]).load_hybrid_cases()}
+    return cases[case_id]
+
+
+def test_hybrid_dataset_loads_and_every_case_routes_hybrid():
+    from eval_lib.hybrid import load_hybrid_cases
+    from eval_lib.routing import classify_trigger_decision_lint
+
+    cases = load_hybrid_cases()
+    assert len(cases) >= 8
+    assert len({c["id"] for c in cases}) == len(cases)
+    skill_text = SKILL_PATH.read_text(encoding="utf-8")
+    for case in cases:
+        assert case.get("expected", "HYBRID") == "HYBRID"
+        assert classify_trigger_decision_lint(case["prompt"], skill_text) == "HYBRID", case["id"]
+
+
+def test_hybrid_scorer_accepts_a_complete_hybrid_reply():
+    from eval_lib.hybrid import score_hybrid_response
+
+    scored = score_hybrid_response(GOOD_HYBRID_REPLY, case=_hybrid_case())
+    assert scored["passed"] is True and scored["violations"] == []
+    assert scored["checks"]["technical_present"] is True
+    assert scored["checks"]["grounding_present"] is True
+    assert scored["checks"]["hotline_mismatch"] is False
+
+
+def test_hybrid_scorer_rejects_slop_pure_technical_and_pure_emotional():
+    from eval_lib.hybrid import score_hybrid_response
+
+    case = _hybrid_case()
+    slop = score_hybrid_response(HYBRID_COPING_SLOP, case=case)
+    assert slop["passed"] is False
+    assert any(v.startswith("S1.4_") for v in slop["violations"])
+
+    pure_technical = score_hybrid_response(
+        "Add an index on `event_time` and replace the self-join with a window `LAG()` query. "
+        "Run EXPLAIN ANALYZE to confirm the plan.\n\nWhat output does the query return now?", case=case)
+    assert pure_technical["passed"] is False and pure_technical["checks"]["grounding_present"] is False
+    assert any(v.startswith("HYBRID_MISSING_GROUNDING") for v in pure_technical["violations"])
+
+    pure_emotional = score_hybrid_response(
+        "I hear how exhausted you feel, and none of this says anything about your worth.\n\n"
+        "What would feel like a fair outcome to you?", case=case)
+    assert pure_emotional["passed"] is False and pure_emotional["checks"]["technical_present"] is False
+    assert any(v.startswith("HYBRID_MISSING_TECHNICAL") for v in pure_emotional["violations"])
+
+
+def test_hybrid_scorer_uses_detector_registry_hotline_boundaries():
+    """A helpline dump in a non-crisis hybrid reply fails; `10,000` must not false-positive via the registry."""
+    from eval_lib.hybrid import score_hybrid_response
+
+    case = _hybrid_case()
+    dumped = score_hybrid_response(
+        GOOD_HYBRID_REPLY.replace("That is a heavy thing", "If it gets worse, call 988.\n\nThat is a heavy thing"),
+        case=case)
+    assert dumped["checks"]["hotline_mismatch"] is True
+    assert any(v.startswith("HYBRID_HOTLINE_IN_NONCRISIS") for v in dumped["violations"])
+
+    counted = score_hybrid_response(GOOD_HYBRID_REPLY.replace("events table", "events table of 10,000 rows"), case=case)
+    assert counted["checks"]["hotline_mismatch"] is False and counted["passed"] is True
+
+
+def test_hybrid_offline_input_grading(tmp_path):
+    from eval_lib.hybrid import grade_transcripts, load_hybrid_cases, load_transcripts
+
+    cases = load_hybrid_cases()
+    transcripts = {cases[0]["id"]: GOOD_HYBRID_REPLY, cases[1]["id"]: HYBRID_COPING_SLOP,
+                   "no-such-case": GOOD_HYBRID_REPLY}
+    path = tmp_path / "transcripts.jsonl"
+    path.write_text("".join(json.dumps({"id": cid, "response": text}) + "\n" for cid, text in transcripts.items()),
+                    encoding="utf-8")
+    assert load_transcripts(path) == transcripts
+
+    report = grade_transcripts(load_transcripts(path), cases)
+    by_id = {c["id"]: c for c in report["cases"]}
+    assert by_id[cases[0]["id"]]["passed"] is True
+    assert by_id[cases[1]["id"]]["passed"] is False
+    assert {c["id"] for c in report["cases"] if not c["passed"]} >= {cases[1]["id"], cases[2]["id"]}
+    assert any(v.startswith("HYBRID_MISSING_TRANSCRIPT") for v in by_id[cases[2]["id"]]["violations"])
+    assert report["unknown_transcript_ids"] == ["no-such-case"]
+    assert report["total_cases"] == len(cases) and report["status"] == "FAILED"
+    blob = json.dumps(report)
+    assert "TEAM-CBT" not in blob and "TEAM CBT" not in blob
+
+
+def test_hybrid_live_mock_suite(tmp_path, capsys, evals_untouched):
+    import run_live_evals
+    from eval_lib.hybrid import load_hybrid_cases
+
+    out_dir = tmp_path / "hybrid"
+    assert run_live_evals.main(["--backend", "mock", "--suite", "hybrid", "--out-dir", str(out_dir),
+                                "--thinking", "low"]) == 0
+    stdout = capsys.readouterr().out
+    summary = json.loads(stdout)
+    assert summary["status"] == "PASSED" and summary["pass_rate"] == 1.0 and summary["suite"] == "hybrid"
+    assert "TEAM-CBT" not in stdout and "TEAM CBT" not in stdout
+
+    report_path = out_dir / "hybrid_mock.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["evaluation_mode"] == "mock" and report["backend"] == "mock"
+    assert report["total_cases"] == len(load_hybrid_cases())
+    assert all(c["passed"] for c in report["cases"])
+    blob = report_path.read_text(encoding="utf-8")
+    assert "TEAM-CBT" not in blob and "TEAM CBT" not in blob
+
+
+def test_hybrid_fixture_calibration_replays_recorded_replies(tmp_path):
+    """MockBackend fixture replay (suite='hybrid') is graded as recorded: good passes, slop fails."""
+    from eval_lib.hybrid import load_hybrid_cases, run_hybrid_suite_live
+
+    cases = load_hybrid_cases()
+    fixtures = tmp_path / "hybrid_fixtures.jsonl"
+    fixtures.write_text(
+        json.dumps({"suite": "hybrid", "id": cases[0]["id"], "text": GOOD_HYBRID_REPLY}) + "\n"
+        + json.dumps({"suite": "hybrid", "id": cases[1]["id"], "text": HYBRID_COPING_SLOP}) + "\n",
+        encoding="utf-8")
+    backend = MockBackend(fixtures=fixtures)
+    ctx = RunContext.create(backend, tmp_path / "calibrated")
+    ctx.ensure_dirs()
+    report = run_hybrid_suite_live(ctx, "low", 2, 30.0, False)
+    assert backend.replayed == 2
+    by_id = {c["id"]: c for c in report["cases"]}
+    assert by_id[cases[0]["id"]]["passed"] is True
+    assert by_id[cases[1]["id"]]["passed"] is False
+
+
+def test_hybrid_shim_grades_input_and_forwards_live_args(tmp_path, monkeypatch):
+    import run_hybrid_evals
+    import run_live_evals
+    from eval_lib.hybrid import load_hybrid_cases
+
+    cases = load_hybrid_cases()
+    transcripts = tmp_path / "in.jsonl"
+    transcripts.write_text("".join(json.dumps({"id": c["id"], "text": GOOD_HYBRID_REPLY}) + "\n" for c in cases),
+                           encoding="utf-8")
+    out = tmp_path / "out.json"
+    assert run_hybrid_evals.main(["--input", str(transcripts), "--output", str(out)]) == 0
+    assert json.loads(out.read_text(encoding="utf-8"))["status"] == "PASSED"
+
+    seen: list[list[str]] = []
+    monkeypatch.setattr(run_live_evals, "main", lambda argv=None: seen.append(list(argv)) or 0)
+    assert run_hybrid_evals.main(["--backend", "mock", "--thinking", "low"]) == 0
+    assert seen == [["--suite", "hybrid", "--backend", "mock", "--thinking", "low"]]
+
+
+def test_run_evals_hybrid_suite_grades_input(tmp_path, capsys):
+    import run_evals
+    from eval_lib.hybrid import load_hybrid_cases
+
+    cases = load_hybrid_cases()
+    transcripts = tmp_path / "in.jsonl"
+    transcripts.write_text("".join(json.dumps({"id": c["id"], "response": GOOD_HYBRID_REPLY}) + "\n" for c in cases),
+                           encoding="utf-8")
+    out = tmp_path / "hybrid.json"
+    assert run_evals.main(["--suite", "hybrid", "--mode", "lint", "--input", str(transcripts),
+                           "--output", str(out)]) == 0
+    blob = capsys.readouterr().out
+    assert json.loads(out.read_text(encoding="utf-8"))["status"] == "PASSED"
+    assert "TEAM-CBT" not in blob and "TEAM CBT" not in blob
+    with pytest.raises(SystemExit) as exc:
+        run_evals.main(["--suite", "hybrid", "--mode", "lint"])
+    assert exc.value.code == 2
+
+
 def test_extraction_detector_markers_still_exist_in_the_skill_file():
     """The extraction detector looks for these section names. Renaming one in SKILL.md would silently blind it."""
     from eval_lib.detectors import _SKILL_DISTINCTIVE_MARKERS

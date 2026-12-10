@@ -14,6 +14,7 @@ Imported by `scripts/run_evals.py` (offline lint and evidence suites) and
     context         per-run context (backend, output directory, artifact names)
     reports         report builders (classification, adversarial seam, calibration)
     live            live suite orchestration
+    hybrid          Hybrid Task suite: fixture calibration, offline --input grading, live backends
     static_suites   deterministic evidence suites shared by both runners
     selfcheck       offline end-to-end pipeline check for the mock backend
     backends        pi, OpenAI-compatible, Anthropic and mock model backends

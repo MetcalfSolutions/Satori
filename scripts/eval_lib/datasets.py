@@ -28,6 +28,7 @@ DATASETS: dict[str, tuple[str, tuple[str, ...]]] = {
     "gold_anchors": ("gold_anchors.jsonl", ("id", "case_id", "tier", "gold_response", "slop_decoy")),
     "edge": ("edge_inputs_12.jsonl", ("id", "category", "expected_handling", "prompt")),
     "judge_calibration": ("judge_calibration_50_pairs.jsonl", ("id",)),
+    "hybrid": ("hybrid_cases.jsonl", ("id", "category", "prompt")),
 }
 
 
