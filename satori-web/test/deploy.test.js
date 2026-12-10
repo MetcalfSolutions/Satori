@@ -5,8 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { readConfig } from "../src/config.js";
-import { bootTestServer, cookieJar } from "./helpers.js";
+import { DEFAULTS, readConfig } from "../src/config.js";
+import { createHarness } from "../src/harness.js";
+import { bootTestServer, cookieJar, createSkillFixture, tempDbPath } from "./helpers.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -296,5 +297,46 @@ test("the server listens on its bind address and nowhere else on this host", asy
     );
   } finally {
     await server.close();
+  }
+});
+
+test("createHarness uses a scoped read-only CredentialStore without mutating process.env.OPENCODE_API_KEY", async () => {
+  const prevOpenCodeKey = process.env.OPENCODE_API_KEY;
+  const prevOpenCodeGoKey = process.env.OPENCODE_GO_API_KEY;
+  delete process.env.OPENCODE_API_KEY;
+  process.env.OPENCODE_GO_API_KEY = "scoped-opencode-go-test-key";
+
+  let result;
+  try {
+    const skill = await createSkillFixture();
+    result = await createHarness({
+      dbPath: await tempDbPath(),
+      skillPath: skill.root,
+      provider: "opencode-go",
+      modelId: DEFAULTS.modelId,
+    });
+
+    assert.equal(process.env.OPENCODE_API_KEY, undefined);
+
+    const auth = await result.models.getAuth("opencode-go");
+    assert.equal(auth?.auth?.apiKey, "scoped-opencode-go-test-key");
+
+    const listed = await result.models.credentials.list();
+    assert.deepEqual(listed, [{ providerId: "opencode-go", type: "api_key" }]);
+
+    await assert.rejects(
+      result.models.credentials.modify("opencode-go", async () => ({ type: "api_key", key: "x" })),
+      /read-only/i,
+    );
+    await assert.rejects(
+      result.models.credentials.delete("opencode-go"),
+      /read-only/i,
+    );
+  } finally {
+    if (result?.storage?.close) await result.storage.close();
+    if (prevOpenCodeKey === undefined) delete process.env.OPENCODE_API_KEY;
+    else process.env.OPENCODE_API_KEY = prevOpenCodeKey;
+    if (prevOpenCodeGoKey === undefined) delete process.env.OPENCODE_GO_API_KEY;
+    else process.env.OPENCODE_GO_API_KEY = prevOpenCodeGoKey;
   }
 });

@@ -97,8 +97,8 @@ export async function startServer(options = {}) {
   }
 
   /** Establishes a session for `user` on the response. */
-  function establishSession(res, user) {
-    auth.establishSession(res, user);
+  function establishSession(res, user, req) {
+    auth.establishSession(res, user, req);
   }
 
   /** The signed-in user for a request, or null when there is no valid session. */
@@ -420,8 +420,9 @@ export async function startServer(options = {}) {
       // The invite gate decides before any account state is touched: closed
       // deployments refuse, invited ones verify the code timing-safely, and
       // a past-budget source IP is refused outright.
+      const ip = requestIp(req);
       const gate = auth.checkRegistration({
-        ip: requestIp(req),
+        ip,
         inviteCode: body.inviteCode,
       });
       if (!gate.ok) {
@@ -436,11 +437,15 @@ export async function startServer(options = {}) {
       }
       try {
         const user = auth.register(name, pin);
-        establishSession(res, user);
+        establishSession(res, user, req);
         sendJson(res, 200, user);
       } catch (err) {
-        if (err.taken) sendJson(res, 409, { error: "Name already taken" });
-        else sendInternalError(res, err);
+        if (err.taken) {
+          auth.recordFailure(ip);
+          sendJson(res, 409, { error: "Name already taken" });
+        } else {
+          sendInternalError(res, err);
+        }
       }
       return;
     }
@@ -453,12 +458,19 @@ export async function startServer(options = {}) {
         sendBodyError(res, err);
         return;
       }
+      const ip = requestIp(req);
+      const gate = auth.checkSignIn(ip);
+      if (!gate.ok) {
+        sendJson(res, gate.status, { error: gate.error });
+        return;
+      }
       const user = auth.verify(body.name, body.pin);
       if (!user) {
+        auth.recordFailure(ip);
         sendJson(res, 401, { error: "Invalid name or PIN" });
         return;
       }
-      establishSession(res, user);
+      establishSession(res, user, req);
       sendJson(res, 200, user);
       return;
     }
@@ -474,7 +486,7 @@ export async function startServer(options = {}) {
     }
 
     if (req.method === "POST" && url.pathname === "/api/auth/signout") {
-      auth.clearSession(res);
+      auth.clearSession(res, req);
       sendJson(res, 200, { ok: true });
       return;
     }

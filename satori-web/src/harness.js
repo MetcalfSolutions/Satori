@@ -32,22 +32,48 @@ function readOpenCodeGoKey() {
   return key;
 }
 
+function createReadOnlyCredentialStore(entries) {
+  const store = new Map(entries);
+  return Object.freeze({
+    async read(providerId, options) {
+      options?.signal?.throwIfAborted();
+      const cred = store.get(providerId);
+      return cred ? { ...cred } : undefined;
+    },
+    async list(options) {
+      options?.signal?.throwIfAborted();
+      return [...store].map(([providerId, cred]) => ({
+        providerId,
+        type: cred.type,
+      }));
+    },
+    async modify() {
+      throw new Error("CredentialStore is read-only");
+    },
+    async delete() {
+      throw new Error("CredentialStore is read-only");
+    },
+  });
+}
+
 /**
- * Resolves the credential the selected provider needs, before any request
- * can surface a confusing auth failure. The stub needs nothing; every real
- * provider reads its standard environment variable, and `opencode-go`
- * additionally falls back to the host's pi auth store.
+ * Resolves the credential the selected provider needs into a scoped read-only
+ * `CredentialStore`, before any request can surface a confusing auth failure.
+ * The stub needs nothing; every real provider reads its standard environment
+ * variable, and `opencode-go` additionally falls back to `OPENCODE_GO_API_KEY`
+ * or the host's pi auth store without mutating `process.env`.
  */
-function ensureProviderCredential(provider) {
-  if (provider === "stub") return;
+function resolveProviderCredentials(provider) {
+  if (provider === "stub") return createReadOnlyCredentialStore([]);
   if (provider === "opencode-go") {
-    if (!process.env.OPENCODE_API_KEY) {
-      // OPENCODE_GO_API_KEY is the documented SatoriWeb variable; the shared
-      // OPENCODE_API_KEY is what the built-in provider reads.
-      const key = process.env.OPENCODE_GO_API_KEY ?? readOpenCodeGoKey();
-      if (typeof key === "string" && key.length > 0) process.env.OPENCODE_API_KEY = key;
+    const key =
+      process.env.OPENCODE_API_KEY ||
+      process.env.OPENCODE_GO_API_KEY ||
+      readOpenCodeGoKey();
+    if (typeof key !== "string" || key.length === 0) {
+      throw new Error("No opencode-go API key found");
     }
-    return;
+    return createReadOnlyCredentialStore([["opencode-go", { type: "api_key", key }]]);
   }
   const required = {
     gemini: "GEMINI_API_KEY",
@@ -61,6 +87,7 @@ function ensureProviderCredential(provider) {
         "(see satori-web/README.md for the provider setup table).",
     );
   }
+  return createReadOnlyCredentialStore([]);
 }
 
 /**
@@ -88,22 +115,20 @@ export async function createHarness(config) {
   registry.install(createSkillTools(config.skillPath));
   for (const extension of config.extensions ?? []) registry.install(extension);
 
-  const models = builtinModels();
   const provider = config.provider;
   const modelId = config.modelId;
+  const credentials = resolveProviderCredentials(provider);
+  const models = builtinModels({ credentials });
 
   if (provider === "stub") {
     registerScriptedStub(models, config.stubResponses, {
       tokensPerSecond: config.stubTokensPerSecond,
     });
-  } else {
-    ensureProviderCredential(provider);
-    if (provider === "openai" && process.env.OPENAI_BASE_URL) {
-      await registerOpenAICompatible(models, {
-        baseUrl: process.env.OPENAI_BASE_URL,
-        modelId,
-      });
-    }
+  } else if (provider === "openai" && process.env.OPENAI_BASE_URL) {
+    await registerOpenAICompatible(models, {
+      baseUrl: process.env.OPENAI_BASE_URL,
+      modelId,
+    });
   }
 
   // A missing model id is a deployment error: fail the boot loudly rather

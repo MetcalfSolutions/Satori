@@ -751,3 +751,131 @@ test("sign-in with a malformed body is refused, not a server error", async () =>
     await server.close();
   }
 });
+
+test("sign-in and registration share a 10-attempt per-IP rate limit and ignore X-Forwarded-For", async () => {
+  const server = await bootTestServer({ inviteCodes: ["good-code"] });
+  try {
+    const reg = await fetch(`http://127.0.0.1:${server.port}/api/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Ada", pin: "4321", inviteCode: "good-code" }),
+    });
+    assert.equal(reg.status, 200);
+
+    // 5 failed sign-in attempts with spoofed X-Forwarded-For headers
+    for (let i = 0; i < 5; i += 1) {
+      const res = await fetch(`http://127.0.0.1:${server.port}/api/auth/signin`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Forwarded-For": `203.0.113.${i + 1}`,
+        },
+        body: JSON.stringify({ name: "Ada", pin: "0000" }),
+      });
+      assert.equal(res.status, 401, `signin attempt ${i} should be 401`);
+    }
+
+    // 5 failed registration attempts with spoofed X-Forwarded-For headers
+    for (let i = 0; i < 5; i += 1) {
+      const res = await fetch(`http://127.0.0.1:${server.port}/api/auth/register`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Forwarded-For": `198.51.100.${i + 1}`,
+        },
+        body: JSON.stringify({ name: `Bob${i}`, pin: "1234", inviteCode: "wrong-code" }),
+      });
+      assert.equal(res.status, 403, `register attempt ${i} should be 403`);
+    }
+
+    // 11th attempt: valid sign-in is now rate-limited (429) despite X-Forwarded-For
+    const blockedSignin = await fetch(`http://127.0.0.1:${server.port}/api/auth/signin`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Forwarded-For": "192.0.2.99",
+      },
+      body: JSON.stringify({ name: "Ada", pin: "4321" }),
+    });
+    assert.equal(blockedSignin.status, 429);
+    assert.match((await blockedSignin.json()).error, /too many/i);
+
+    // 12th attempt: valid registration is also rate-limited (429)
+    const blockedRegister = await fetch(`http://127.0.0.1:${server.port}/api/auth/register`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Forwarded-For": "192.0.2.100",
+      },
+      body: JSON.stringify({ name: "Grace", pin: "9999", inviteCode: "good-code" }),
+    });
+    assert.equal(blockedRegister.status, 429);
+    assert.match((await blockedRegister.json()).error, /too many/i);
+  } finally {
+    await server.close();
+  }
+});
+
+test("session and signout cookies include Secure when X-Forwarded-Proto is https or socket is encrypted", async () => {
+  const server = await bootTestServer();
+  try {
+    // Plain HTTP omits Secure
+    const plainReg = await fetch(`http://127.0.0.1:${server.port}/api/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Ada", pin: "4321" }),
+    });
+    assert.equal(plainReg.status, 200);
+    assert.doesNotMatch(plainReg.headers.getSetCookie()[0], /;\s*Secure\b/i);
+
+    // X-Forwarded-Proto: https sets Secure on register, signin, and signout
+    const tlsReg = await fetch(`http://127.0.0.1:${server.port}/api/auth/register`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Forwarded-Proto": "https",
+      },
+      body: JSON.stringify({ name: "Grace", pin: "1234" }),
+    });
+    assert.equal(tlsReg.status, 200);
+    assert.match(tlsReg.headers.getSetCookie()[0], /;\s*Secure\b/);
+
+    const tlsSignin = await fetch(`http://127.0.0.1:${server.port}/api/auth/signin`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Forwarded-Proto": "https",
+      },
+      body: JSON.stringify({ name: "Ada", pin: "4321" }),
+    });
+    assert.equal(tlsSignin.status, 200);
+    assert.match(tlsSignin.headers.getSetCookie()[0], /;\s*Secure\b/);
+
+    const tlsSignout = await fetch(`http://127.0.0.1:${server.port}/api/auth/signout`, {
+      method: "POST",
+      headers: { "X-Forwarded-Proto": "https" },
+    });
+    assert.equal(tlsSignout.status, 200);
+    assert.match(tlsSignout.headers.getSetCookie()[0], /;\s*Secure\b/);
+  } finally {
+    await server.close();
+  }
+
+  // Direct TLS socket check via openAuth
+  const dataDir = await fs.mkdtemp(path.join(path.dirname(await tempDbPath()), "tls-auth-"));
+  const auth = openAuth({ dataDir, bind: "127.0.0.1" });
+  try {
+    const user = auth.register("Linus", "5678");
+    const headers = new Map();
+    const fakeRes = { setHeader: (k, v) => headers.set(k.toLowerCase(), v) };
+    const tlsReq = { socket: { encrypted: true }, headers: {} };
+
+    auth.establishSession(fakeRes, user, tlsReq);
+    assert.match(headers.get("set-cookie"), /;\s*Secure\b/);
+
+    auth.clearSession(fakeRes, tlsReq);
+    assert.match(headers.get("set-cookie"), /;\s*Secure\b/);
+  } finally {
+    auth.close();
+  }
+});
