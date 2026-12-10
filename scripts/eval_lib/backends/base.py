@@ -12,10 +12,17 @@ classes) because they are written verbatim into the JSONL checkpoint files:
       "usage": {"input": int, "output": int, "reasoning": int} | None,
       "stop_reason": str | None,
       "thinking_level": str | None,
+      "model": str,               # the model that actually answered (never a silent substitute)
     }
 
 Backends never raise for provider errors: a failed call is `{"ok": False, "error": ...}`
 so one bad case cannot sink a 350-case suite.
+
+The same seam carries live evaluations and Stage-2 LLM judging. Every `call()`
+accepts the optional judge-call parameters: `system_prompt` (replaces the skill
+text), `max_tokens`, `temperature`, and `thinking="none"` (send no reasoning
+effort at all). Live evaluations leave them unset and get the skill prompt with
+the run's `--thinking` level; judges set them for terse, deterministic verdicts.
 """
 
 from __future__ import annotations
@@ -60,6 +67,12 @@ class Backend:
         return f"`{self.name}` backend, model `{self.model}`"
 
     def call(self, prompt: str, *, thinking: str, timeout: float, with_system_prompt: bool = True,
-             meta: dict[str, Any] | None = None) -> dict[str, Any]:
-        """Send one prompt. `meta` carries {suite, case_id, kind, case} for backends that replay fixtures."""
+             meta: dict[str, Any] | None = None, system_prompt: str | None = None,
+             max_tokens: int | None = None, temperature: float | None = None) -> dict[str, Any]:
+        """Send one prompt. `meta` carries {suite, case_id, kind, case} for backends that replay fixtures.
+
+        `system_prompt`, `max_tokens` and `temperature` are the judge-call options: unset for live
+        evaluations (skill prompt, backend defaults), set by `eval_lib.judge` for Stage-2 verdicts.
+        `thinking="none"` asks for no reasoning effort at all.
+        """
         raise NotImplementedError

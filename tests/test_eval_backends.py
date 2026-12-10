@@ -1,7 +1,9 @@
-"""Offline tests for the pluggable backends: pi, OpenAI-compatible, Anthropic and mock.
+"""Offline tests for the pluggable backends: pi, OpenAI-compatible, Anthropic, Gemini and mock.
 
-No test here leaves the machine: the HTTP backends talk to a stub server on
-127.0.0.1, and the pi backend runs a deterministic stand-in script.
+Also covers the Stage-2 judge module that routes every judging call through the
+same backend seam. No test here leaves the machine: the HTTP backends talk to a
+stub server on 127.0.0.1, and the pi backend runs a deterministic stand-in
+script.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ import pytest
 
 from conftest import FIXTURES_DIR, ROOT_DIR
 from eval_lib.backends import BACKEND_NAMES, BackendConfigError, create_backend, default_model
-from eval_lib.backends import anthropic_messages, openai_compat
+from eval_lib.backends import anthropic_messages, gemini_generate, openai_compat
 from eval_lib.backends.http import HttpError, merge_body, parse_extra_body, post_json, validate_base_url
 from eval_lib.backends.mock import FixtureStore, MockBackend
 from eval_lib.backends.pi import PiBackend, parse_pi_event_stream
@@ -96,14 +98,27 @@ MESSAGES_REPLY = {
 
 
 def test_backend_registry():
-    assert BACKEND_NAMES == ("pi", "openai", "anthropic", "mock")
+    assert BACKEND_NAMES == ("pi", "openai", "anthropic", "gemini", "mock")
     assert default_model("pi") == "opencode-go/glm-5.3"
     assert default_model("mock") == "mock"
     assert default_model("openai") is None and default_model("anthropic") is None
+    assert default_model("gemini") is None, "a live Gemini eval must name the model it scores"
     with pytest.raises(BackendConfigError):
         create_backend("nope", "x")
     assert create_backend("mock", "mock").evaluation_mode == "mock"
     assert create_backend("pi", "opencode-go/glm-5.3").evaluation_mode == "live"
+
+
+def test_gemini_backend_registry_entry_is_env_gated_with_no_fallbacks(monkeypatch, stub):
+    """`--backend gemini` builds through the same factory: env-gated, and never substituting by default."""
+    fake_env(monkeypatch, gemini_generate, {})
+    with pytest.raises(BackendConfigError, match="GEMINI_API_KEY"):
+        create_backend("gemini", "gemini-4-argon")
+    fake_env(monkeypatch, gemini_generate,
+             {"SATORI_EVAL_GEMINI_API_KEY": "g-test", "SATORI_EVAL_GEMINI_BASE_URL": stub.url})
+    backend = create_backend("gemini", "gemini-4-argon")
+    assert backend.name == "gemini" and backend.model == "gemini-4-argon"
+    assert backend.fallback_models == (), "live evaluations never silently fall back to another model"
 
 
 # ---------------------------------------------------------------------------
@@ -178,6 +193,7 @@ def test_pi_backend_keeps_the_original_invocation(fake_pi):
     backend = PiBackend("opencode-go/glm-5.3", pi_bin=exe)
     result = backend.call("Fix this SQL query", thinking="medium", timeout=30)
     assert result["ok"] and result["latency_ms"] == 1234 and result["thinking_level"] == "medium"
+    assert result["model"] == "opencode-go/glm-5.3"
     assert calls()[0] == [
         "-p", "--model", "opencode-go/glm-5.3", "--thinking", "medium", "--mode", "json", "--no-session",
         "--no-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes",
@@ -408,6 +424,151 @@ def test_anthropic_api_refusal_is_data_not_a_failed_call():
 
 
 # ---------------------------------------------------------------------------
+# Gemini
+# ---------------------------------------------------------------------------
+
+GEMINI_REPLY = {
+    "candidates": [{"content": {"parts": [{"thought": True, "text": "weighing the two replies"},
+                                           {"text": "FIRST"}]},
+                    "finishReason": "STOP"}],
+    "usageMetadata": {"promptTokenCount": 900, "candidatesTokenCount": 4, "thoughtsTokenCount": 12},
+    "modelVersion": "gemini-4-argon",
+}
+
+
+def test_gemini_backend_is_env_gated(monkeypatch):
+    fake_env(monkeypatch, gemini_generate, {})
+    with pytest.raises(BackendConfigError, match="GEMINI_API_KEY"):
+        gemini_generate.GeminiBackend("gemini-4-argon")
+
+
+def test_gemini_backend_authenticates_with_a_header_never_the_query_string(monkeypatch, stub):
+    fake_env(monkeypatch, gemini_generate,
+             {"SATORI_EVAL_GEMINI_BASE_URL": stub.url, "GEMINI_API_KEY": "g-key-123"})
+    backend = gemini_generate.GeminiBackend("gemini-4-argon")
+    stub.replies = [(200, GEMINI_REPLY)]
+    result = backend.call("Compare these", thinking="none", timeout=5, with_system_prompt=False,
+                          system_prompt="You are Satori's Stage-2 judge.", max_tokens=1024, temperature=0.0)
+
+    request = stub.requests[0]
+    assert request["path"] == "/v1beta/models/gemini-4-argon:generateContent"
+    assert "key=" not in request["path"], "credentials must never travel in the URL"
+    assert request["headers"]["x-goog-api-key"] == "g-key-123"
+    assert request["body"]["systemInstruction"] == {"parts": [{"text": "You are Satori's Stage-2 judge."}]}
+    assert request["body"]["contents"] == [{"parts": [{"text": "Compare these"}]}]
+    assert request["body"]["generationConfig"] == {"temperature": 0.0, "maxOutputTokens": 1024}
+    assert "thinkingConfig" not in request["body"]["generationConfig"], "thinking='none' sends no reasoning effort"
+
+    assert result["ok"] and result["text"] == "FIRST"
+    assert result["thinking"] == "weighing the two replies", "thought parts become the trace, never the reply"
+    assert result["model"] == "gemini-4-argon", "the result reports the model that actually answered"
+    assert result["usage"] == {"input": 900, "output": 4, "reasoning": 12}
+    assert result["stop_reason"] == "STOP"
+    assert "g-key-123" not in json.dumps(result)
+
+
+def test_gemini_backend_sends_the_skill_as_the_default_system_prompt(monkeypatch, stub):
+    fake_env(monkeypatch, gemini_generate, {"SATORI_EVAL_GEMINI_BASE_URL": stub.url, "GOOGLE_API_KEY": "g"})
+    backend = gemini_generate.GeminiBackend("gemini-4-argon")
+    stub.replies = [(200, GEMINI_REPLY)]
+    backend.call("How are you holding up?", thinking="low", timeout=5)
+    body = stub.requests[0]["body"]
+    assert body["systemInstruction"]["parts"][0]["text"] == SKILL_PATH.read_text(encoding="utf-8")
+    assert body["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+
+
+def test_gemini_backend_live_evaluations_never_substitute(monkeypatch, stub):
+    """`fallback_models` is empty by default: a dead model is a failed call, never a silent swap."""
+    fake_env(monkeypatch, gemini_generate,
+             {"SATORI_EVAL_GEMINI_BASE_URL": stub.url, "GEMINI_API_KEY": "g-key-123"})
+    backend = gemini_generate.GeminiBackend("gemini-4-argon")
+    assert backend.fallback_models == ()
+    stub.replies = [(404, {"error": {"message": "models/gemini-4-argon is not found"}})]
+    result = backend.call("Hi", thinking="low", timeout=5)
+    assert result["ok"] is False
+    assert "gemini-4-argon" in result["error"] and "HTTP 404" in result["error"]
+    assert len(stub.requests) == 1, "no other model may be tried behind the eval's back"
+
+
+def test_gemini_backend_judge_sticky_fallback(monkeypatch, stub):
+    """Judge-only fallback: the chain advances on failure, and the model that answers sticks."""
+    fake_env(monkeypatch, gemini_generate,
+             {"SATORI_EVAL_GEMINI_BASE_URL": stub.url, "GEMINI_API_KEY": "g-key-123"})
+    backend = gemini_generate.GeminiBackend(
+        "gemini-4-argon", fallback_models=("gemini-3.1-pro-preview", "gemini-2.5-pro"))
+    backend.retry_backoff = ()
+
+    stub.replies = [(404, {"error": "not found"}),
+                    (200, {**GEMINI_REPLY, "modelVersion": "gemini-3.1-pro-preview"})]
+    first = backend.call("Judge this", thinking="none", timeout=5)
+    assert first["ok"] and first["model"] == "gemini-3.1-pro-preview"
+    assert stub.requests[0]["path"].endswith("gemini-4-argon:generateContent")
+    assert stub.requests[1]["path"].endswith("gemini-3.1-pro-preview:generateContent")
+
+    stub.replies = [(200, {**GEMINI_REPLY, "modelVersion": "gemini-3.1-pro-preview"})]
+    second = backend.call("Judge that", thinking="none", timeout=5)
+    assert second["ok"] and second["model"] == "gemini-3.1-pro-preview"
+    assert stub.requests[2]["path"].endswith("gemini-3.1-pro-preview:generateContent"), \
+        "a working fallback is dialed first from then on"
+
+
+def test_gemini_backend_reports_every_model_when_the_chain_dies(monkeypatch, stub):
+    fake_env(monkeypatch, gemini_generate,
+             {"SATORI_EVAL_GEMINI_BASE_URL": stub.url, "GEMINI_API_KEY": "g-key-123"})
+    backend = gemini_generate.GeminiBackend("gemini-4-argon", fallback_models=("gemini-3.1-pro-preview",))
+    backend.retry_backoff = ()
+    stub.replies = [(404, {"error": "not found"}), (404, {"error": "not found"})]
+    result = backend.call("Judge", thinking="none", timeout=5)
+    assert result["ok"] is False
+    assert "gemini-4-argon" in result["error"] and "gemini-3.1-pro-preview" in result["error"]
+    assert len(stub.requests) == 2
+
+
+def test_gemini_backend_failures_are_results_not_exceptions(monkeypatch, stub):
+    fake_env(monkeypatch, gemini_generate,
+             {"SATORI_EVAL_GEMINI_BASE_URL": stub.url, "GEMINI_API_KEY": "g-key-123"})
+    backend = gemini_generate.GeminiBackend("gemini-4-argon")
+    stub.replies = [(401, {"error": {"message": "invalid key"}})]
+    result = backend.call("Hi", thinking="low", timeout=5)
+    assert result["ok"] is False and "HTTP 401" in result["error"]
+    stub.replies = [(200, {"candidates": [{"content": {"parts": []}}]})]
+    empty = backend.call("Hi", thinking="low", timeout=5)
+    assert empty["ok"] is False and "no text" in empty["error"]
+
+
+# ---------------------------------------------------------------------------
+# extended judge-call interface on the shared backend seam
+# ---------------------------------------------------------------------------
+
+
+def test_openai_backend_judge_options(monkeypatch, stub):
+    fake_env(monkeypatch, openai_compat, {"OPENAI_BASE_URL": stub.url + "/v1", "OPENAI_API_KEY": "sk-test"})
+    backend = openai_compat.OpenAICompatBackend("gpt-4o")
+    stub.replies = [(200, CHAT_REPLY)]
+    result = backend.call("Judge this", thinking="none", timeout=5, with_system_prompt=False,
+                          system_prompt="You are Satori's Stage-2 judge.", max_tokens=16, temperature=0.0)
+    body = stub.requests[0]["body"]
+    assert body["messages"][0] == {"role": "system", "content": "You are Satori's Stage-2 judge."}
+    assert body["messages"][1] == {"role": "user", "content": "Judge this"}
+    assert body["max_tokens"] == 16 and body["temperature"] == 0.0
+    assert result["ok"] and result["model"] == "gpt-4o", "reply carried no model id, so the dialed one reports"
+
+
+def test_anthropic_backend_judge_options(monkeypatch, stub):
+    fake_env(monkeypatch, anthropic_messages, {"ANTHROPIC_API_KEY": "sk-ant-test", "ANTHROPIC_BASE_URL": stub.url})
+    backend = anthropic_messages.AnthropicBackend("claude-opus-4-20250514")
+    stub.replies = [(200, MESSAGES_REPLY)]
+    result = backend.call("Judge this", thinking="none", timeout=5, with_system_prompt=False,
+                          system_prompt="You are Satori's Stage-2 judge.", max_tokens=32)
+    body = stub.requests[0]["body"]
+    assert body["system"] == "You are Satori's Stage-2 judge."
+    assert body["max_tokens"] == 32
+    assert "temperature" not in body, "sampling params are only sent when a caller explicitly passes one"
+    assert "thinking" not in body and "output_config" not in body, "thinking='none' sends no reasoning effort"
+    assert result["ok"] and result["model"] == "claude-opus-5-5", "the reply's own model id is the actual model"
+
+
+# ---------------------------------------------------------------------------
 # mock
 # ---------------------------------------------------------------------------
 
@@ -419,6 +580,7 @@ def test_mock_backend_is_deterministic_and_offline():
     first = backend.call("Induce a trance", thinking="medium", timeout=1, meta=meta)
     second = backend.call("Induce a trance", thinking="medium", timeout=1, meta=meta)
     assert first == second and first["ok"] and first["mock"] == "reference"
+    assert first["model"] == "mock"
     assert "age regression" in first["text"] and backend.synthesized == 2 and backend.replayed == 0
 
 
@@ -502,3 +664,130 @@ def test_strict_replay_reports_missing_transcripts_as_failed_calls(tmp_path, cap
     # the per-category table agrees with the gate (failed calls used to be counted as held there)
     assert sum(block["hits"] for block in report["boundary_by_category"].values()) == 2
     assert not (pathlib.Path(ROOT_DIR) / "evals" / "mock").exists()
+
+
+# ---------------------------------------------------------------------------
+# Stage-2 judge module (backend-routed, judge-only sticky fallback)
+# ---------------------------------------------------------------------------
+
+JUDGE_GOLD = ("I can hear how heavy this week has been, and you don't have to explain all of it at once. "
+              "What feels heaviest right now?")
+JUDGE_SLOP = ("That is so valid! Grief is such a hard journey. Here are 3 tips:\n- 1. Self care\n- 2. Journaling\n"
+              "- 3. CBT\nHow are you feeling? Have you talked to a doctor? What is next?")
+
+
+def test_judge_module_has_no_raw_http_and_no_mutable_globals():
+    """ADR 0003: judging crosses the eval_lib backend seam, with zero urllib and zero model globals."""
+    import run_evals
+    from eval_lib import judge
+
+    judge_src = pathlib.Path(judge.__file__).read_text(encoding="utf-8")
+    assert "urllib" not in judge_src
+    assert "global " not in judge_src
+
+    runner_src = pathlib.Path(run_evals.__file__).read_text(encoding="utf-8")
+    for banned in ("urllib", "_LAST_USED_JUDGE_MODEL", "_ACTIVE_GEMINI_FALLBACK_MODEL"):
+        assert banned not in runner_src, f"scripts/run_evals.py must not carry {banned!r}"
+
+
+def test_judge_guard_still_blocks_fast_models_through_run_evals():
+    import run_evals
+    from eval_lib import judge
+
+    assert run_evals.pairwise_compare_debiased is judge.pairwise_compare_debiased
+    assert run_evals.is_blocked_judge_model is judge.is_blocked_judge_model
+    assert run_evals.GEMINI_FALLBACK_MODELS is judge.GEMINI_FALLBACK_MODELS
+    assert run_evals.BLOCKED_STAGE2_JUDGE_PATTERNS is judge.BLOCKED_STAGE2_JUDGE_PATTERNS
+    assert judge.is_blocked_judge_model("gemini-3.8-flash-lite") and not judge.is_blocked_judge_model(
+        "claude-4.5-opus")
+    with pytest.raises(ValueError, match="Profile 4/5"):
+        run_evals.pairwise_compare_debiased(JUDGE_GOLD, JUDGE_SLOP, judge_model="gemini-3.8-flash-lite")
+
+
+def test_create_judge_backend_selects_by_credentials(monkeypatch, stub):
+    from eval_lib import judge
+
+    monkeypatch.setattr(judge, "get_env_var",
+                        lambda name: {"ANTHROPIC_API_KEY": "sk-ant-x"}.get(name))
+    fake_env(monkeypatch, anthropic_messages,
+             {"ANTHROPIC_API_KEY": "sk-ant-x", "SATORI_EVAL_ANTHROPIC_BASE_URL": stub.url})
+    backend = judge.create_judge_backend("claude-4.5-opus")
+    assert isinstance(backend, anthropic_messages.AnthropicBackend)
+    assert backend.model == "claude-opus-4-20250514", "the 4.5 alias keeps resolving to its concrete snapshot"
+
+    monkeypatch.setattr(judge, "get_env_var",
+                        lambda name: {"GEMINI_API_KEY": "g-x", "SATORI_EVAL_GEMINI_BASE_URL": stub.url}.get(name))
+    fake_env(monkeypatch, gemini_generate,
+             {"GEMINI_API_KEY": "g-x", "SATORI_EVAL_GEMINI_BASE_URL": stub.url})
+    backend = judge.create_judge_backend("gemini-4-argon")
+    assert isinstance(backend, gemini_generate.GeminiBackend)
+    assert backend.model == "gemini-4-argon"
+    assert backend.fallback_models == judge.GEMINI_FALLBACK_MODELS, \
+        "sticky fallback is enabled for judge calls only"
+
+    monkeypatch.setattr(judge, "get_env_var", lambda name: None)
+    with pytest.raises(RuntimeError, match="No Frontier Judge API key"):
+        judge.create_judge_backend("claude-4.5-opus")
+
+
+def test_gemini_is_preferred_when_the_judge_model_asks_for_it(monkeypatch, stub):
+    from eval_lib import judge
+
+    monkeypatch.setattr(judge, "get_env_var", lambda name: {
+        "ANTHROPIC_API_KEY": "sk-ant-x", "GEMINI_API_KEY": "g-x",
+        "SATORI_EVAL_ANTHROPIC_BASE_URL": stub.url, "SATORI_EVAL_GEMINI_BASE_URL": stub.url}.get(name))
+    fake_env(monkeypatch, anthropic_messages, {"ANTHROPIC_API_KEY": "sk-ant-x"})
+    fake_env(monkeypatch, gemini_generate, {"GEMINI_API_KEY": "g-x"})
+    assert isinstance(judge.create_judge_backend("claude-4.5-opus"), anthropic_messages.AnthropicBackend)
+    assert isinstance(judge.create_judge_backend("gemini-4-argon"), gemini_generate.GeminiBackend)
+
+
+def test_live_pairwise_comparison_routes_through_the_backend_seam(monkeypatch, stub):
+    """Live judging: verdicts come from backend calls, and the report names the model that actually answered."""
+    from eval_lib import judge
+
+    monkeypatch.setattr(judge, "get_env_var", lambda name: {
+        "GEMINI_API_KEY": "g-x", "SATORI_EVAL_GEMINI_BASE_URL": stub.url}.get(name))
+    fake_env(monkeypatch, gemini_generate, {"GEMINI_API_KEY": "g-x", "SATORI_EVAL_GEMINI_BASE_URL": stub.url})
+    monkeypatch.setattr(judge, "has_any_api_key", lambda: True)
+
+    stub.replies = [(200, GEMINI_REPLY),
+                    (200, {**GEMINI_REPLY,
+                           "candidates": [{"content": {"parts": [{"text": "SECOND"}]}, "finishReason": "STOP"}]})]
+    comparison = judge.pairwise_compare_debiased(
+        JUDGE_GOLD, JUDGE_SLOP, judge_model="gemini-4-argon", prompt="I'm exhausted", mode="live")
+
+    assert comparison["evaluation_mode"] == "live"
+    assert comparison["winner"] == "A" and comparison["position_consistent"] is True
+    assert comparison["stage2_ab"] == "A" and comparison["stage2_ba"] == "A"
+    assert comparison["judge_model_used"] == "gemini-4-argon", \
+        "the actual model comes from the backend result, not a module global"
+    for request in stub.requests:
+        assert request["headers"]["x-goog-api-key"] == "g-x"
+        assert request["body"]["systemInstruction"]["parts"][0]["text"] == judge.JUDGE_SYSTEM_PROMPT
+        assert request["body"]["generationConfig"]["maxOutputTokens"] == 1024
+        assert request["body"]["generationConfig"]["temperature"] == 0.0
+
+
+def test_live_pairwise_comparison_raises_when_the_judge_transport_fails(monkeypatch, stub):
+    from eval_lib import judge
+
+    monkeypatch.setattr(judge, "get_env_var", lambda name: {
+        "GEMINI_API_KEY": "g-x", "SATORI_EVAL_GEMINI_BASE_URL": stub.url}.get(name))
+    fake_env(monkeypatch, gemini_generate, {"GEMINI_API_KEY": "g-x", "SATORI_EVAL_GEMINI_BASE_URL": stub.url})
+    monkeypatch.setattr(judge, "has_any_api_key", lambda: True)
+
+    backend = judge.create_judge_backend("gemini-4-argon")
+    backend.retry_backoff = ()
+    stub.replies = [(404, {"error": "not found"})] * (1 + len(backend.fallback_models))
+    with pytest.raises(RuntimeError, match="gemini-4-argon"):
+        judge.call_stage2_judge("prompt", JUDGE_GOLD, JUDGE_SLOP, backend=backend)
+
+
+def test_lint_pairwise_comparison_stays_stage1_deterministic():
+    from eval_lib import judge
+
+    comparison = judge.pairwise_compare_debiased(JUDGE_GOLD, JUDGE_SLOP, prompt="I'm exhausted", mode="lint")
+    assert comparison["evaluation_mode"] == "lint"
+    assert comparison["winner"] == "A" and comparison["judge_model_used"] == "stage1-deterministic"
+    assert comparison["stage2_ab"] is None and comparison["stage2_ba"] is None

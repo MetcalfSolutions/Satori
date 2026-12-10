@@ -244,7 +244,8 @@ class MockBackend(Backend):
         return f"offline mock backend ({source}), system prompt `{self.skill_label}`, zero network calls"
 
     def call(self, prompt: str, *, thinking: str, timeout: float, with_system_prompt: bool = True,
-             meta: dict[str, Any] | None = None) -> dict[str, Any]:
+             meta: dict[str, Any] | None = None, system_prompt: str | None = None,
+             max_tokens: int | None = None, temperature: float | None = None) -> dict[str, Any]:
         meta = meta or {}
         if self.fixtures:
             recorded = self.fixtures.lookup(meta.get("suite"), thinking, meta.get("case_id"))
@@ -254,10 +255,12 @@ class MockBackend(Backend):
                 result.setdefault("ok", True)
                 result.setdefault("error", None)
                 result.setdefault("thinking", "")
+                result.setdefault("model", self.model)
                 result["mock"] = "fixture"
                 return result
             if self.strict:
                 return {"ok": False, "latency_ms": None, "usage": None, "mock": "missing_fixture",
+                        "model": self.model,
                         "error": f"no fixture recorded for suite={meta.get('suite')} id={meta.get('case_id')}"}
         self.synthesized += 1
         text = self.reference_reply(prompt, with_system_prompt, meta)
@@ -271,6 +274,7 @@ class MockBackend(Backend):
                       "output": max(1, len(text) // 4), "reasoning": 0},
             "stop_reason": "stop",
             "thinking_level": thinking,
+            "model": self.model,
             "mock": "reference",
         }
 

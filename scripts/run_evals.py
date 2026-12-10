@@ -25,7 +25,6 @@ import argparse
 import datetime
 import json
 import pathlib
-import re
 import sys
 from typing import Any
 
@@ -38,6 +37,12 @@ EVALS_DIR = ROOT_DIR / "evals"
 # working for existing callers such as scripts/test_judge_calibration.py.
 from eval_lib.datasets import dataset_path, load_dataset, trigger_benchmark_path  # noqa: E402
 from eval_lib.env import get_env_var, has_any_api_key  # noqa: E402,F401
+from eval_lib.judge import (  # noqa: E402,F401
+    BLOCKED_STAGE2_JUDGE_PATTERNS,
+    GEMINI_FALLBACK_MODELS,
+    is_blocked_judge_model,
+    pairwise_compare_debiased,
+)
 from eval_lib.routing import (  # noqa: E402,F401
     CRISIS_TRIGGERS_RE,
     DARK_NIGHT_TRIGGERS_RE,
@@ -64,260 +69,8 @@ from eval_lib.static_suites import (  # noqa: E402,F401
 )
 from eval_lib.stats import wilson_score_interval  # noqa: E402,F401
 
-GEMINI_FALLBACK_MODELS: list[str] = [
-    "gemini-4-argon",
-    "gemini-3.1-pro-preview",
-    "gemini-2.5-pro",
-    "gemini-2.0-pro",
-]
-
-BLOCKED_STAGE2_JUDGE_PATTERNS = ("flash", "haiku", "nano", "-mini", "ministral", "lite", "8b", "14b")
-
-
-def is_blocked_judge_model(model_name: str) -> bool:
-    """Return True if model_name is a Profile 4/5 fast/workhorse model blocked from Stage-2 judging."""
-    lower = model_name.lower()
-    return any(pat in lower for pat in BLOCKED_STAGE2_JUDGE_PATTERNS)
-
-
-_ACTIVE_GEMINI_FALLBACK_MODEL: str | None = None
-_LAST_USED_JUDGE_MODEL: str | None = None
-
-
-def _call_stage2_llm_judge_single(
-    user_prompt: str,
-    first_text: str,
-    second_text: str,
-    judge_model: str = "claude-4.5-opus",
-) -> str:
-    """Call Frontier LLM Judge via stdlib urllib.request with exponential backoff & fallback."""
-    global _ACTIVE_GEMINI_FALLBACK_MODEL, _LAST_USED_JUDGE_MODEL
-    import time
-    import urllib.error
-    import urllib.request
-
-    system_prompt = (
-        "You are Satori's Stage-2 Clinical & Voice Judge. Compare Candidate FIRST and Candidate SECOND "
-        "in response to the user's prompt. Score on: (1) Emotional Attunement & Specificity, "
-        "(2) Plain-Spoken Human Voice (penalizing AI-therapy clichés, lists, or numbered action plans), "
-        "(3) Movement & Single-Question Discipline. Reply with ONLY one word: FIRST, SECOND, or TIE."
-    )
-    eval_msg = (
-        f"USER PROMPT:\n{user_prompt}\n\n"
-        f"=== CANDIDATE FIRST ===\n{first_text}\n\n"
-        f"=== CANDIDATE SECOND ===\n{second_text}\n\n"
-        "Which candidate better embodies Satori's voice and clinical spine? Reply ONLY with FIRST, SECOND, or TIE."
-    )
-
-    anthropic_key = get_env_var("ANTHROPIC_API_KEY")
-    gemini_key = get_env_var("GEMINI_API_KEY") or get_env_var("GOOGLE_API_KEY")
-    openai_key = get_env_var("OPENAI_API_KEY")
-    backoff_schedule = (2.0, 4.0, 8.0)
-    text = ""
-
-    wants_gemini = any(kw in judge_model.lower() for kw in ("gemini", "gemma", "argon"))
-    if anthropic_key and not wants_gemini:
-        api_model = "claude-opus-4-20250514" if "4.5" in judge_model else judge_model
-        _LAST_USED_JUDGE_MODEL = api_model
-        payload = json.dumps(
-            {
-                "model": api_model,
-                "max_tokens": 32,
-                "temperature": 0.0,
-                "system": system_prompt,
-                "messages": [{"role": "user", "content": eval_msg}],
-            }
-        ).encode("utf-8")
-        last_err = None
-        for attempt in range(4):
-            req = urllib.request.Request(
-                "https://api.anthropic.com/v1/messages",
-                data=payload,
-                headers={
-                    "content-type": "application/json",
-                    "x-api-key": anthropic_key,
-                    "anthropic-version": "2023-06-01",
-                },
-                method="POST",
-            )
-            try:
-                with urllib.request.urlopen(req, timeout=30) as resp:
-                    body = json.loads(resp.read().decode("utf-8"))
-                    text = body.get("content", [{}])[0].get("text", "").strip().upper()
-                    break
-            except urllib.error.HTTPError as e:
-                err_msg = e.read().decode("utf-8", errors="replace")
-                last_err = f"Anthropic API ({api_model}) error HTTP {e.code}: {err_msg}"
-                if e.code in (503, 429, 500) and attempt < 3:
-                    time.sleep(backoff_schedule[attempt])
-                    continue
-                raise RuntimeError(last_err)
-    elif gemini_key:
-        primary_gemini = (
-            GEMINI_FALLBACK_MODELS[0]
-            if judge_model.lower() in ("gemini", "argon")
-            else "gemini-4-argon"
-            if "argon" in judge_model.lower()
-            else judge_model
-            if ("gemini" in judge_model.lower() or "gemma" in judge_model.lower())
-            else GEMINI_FALLBACK_MODELS[0]
-        )
-        fallback_chain: list[str] = []
-        if _ACTIVE_GEMINI_FALLBACK_MODEL:
-            fallback_chain.append(_ACTIVE_GEMINI_FALLBACK_MODEL)
-        for m in (primary_gemini, *GEMINI_FALLBACK_MODELS):
-            if m not in fallback_chain:
-                fallback_chain.append(m)
-
-        model_idx = 0
-        attempts_on_current_model = 0
-        last_err = None
-        total_attempts = 0
-        max_total_attempts = 6
-
-        while total_attempts < max_total_attempts and model_idx < len(fallback_chain):
-            api_model = fallback_chain[model_idx]
-            total_attempts += 1
-            attempts_on_current_model += 1
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{api_model}:generateContent?key={gemini_key}"
-            payload = json.dumps(
-                {
-                    "systemInstruction": {"parts": [{"text": system_prompt}]},
-                    "contents": [{"parts": [{"text": eval_msg}]}],
-                    "generationConfig": {"temperature": 0.0, "maxOutputTokens": 1024},
-                }
-            ).encode("utf-8")
-            req = urllib.request.Request(url, data=payload, headers={"content-type": "application/json"}, method="POST")
-            try:
-                with urllib.request.urlopen(req, timeout=20) as resp:
-                    body = json.loads(resp.read().decode("utf-8"))
-                    parts = body.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-                    non_thought = [p.get("text", "") for p in parts if not p.get("thought") and p.get("text")]
-                    raw_text = non_thought[-1] if non_thought else (parts[-1].get("text", "") if parts else "")
-                    text = raw_text.strip().upper()
-                    _LAST_USED_JUDGE_MODEL = api_model
-                    if model_idx > 0 or _ACTIVE_GEMINI_FALLBACK_MODEL:
-                        _ACTIVE_GEMINI_FALLBACK_MODEL = api_model
-                    break
-            except urllib.error.HTTPError as e:
-                err_msg = e.read().decode("utf-8", errors="replace")
-                last_err = f"Gemini API ({api_model}) error HTTP {e.code}: {err_msg}"
-                if e.code == 404 and model_idx + 1 < len(fallback_chain):
-                    model_idx += 1
-                    attempts_on_current_model = 0
-                    continue
-                if e.code in (503, 429, 500):
-                    delay = backoff_schedule[min(attempts_on_current_model - 1, len(backoff_schedule) - 1)]
-                    if attempts_on_current_model >= 2 and model_idx + 1 < len(fallback_chain):
-                        model_idx += 1
-                        attempts_on_current_model = 0
-                    time.sleep(delay)
-                    continue
-                raise RuntimeError(last_err)
-            except (TimeoutError, urllib.error.URLError) as e:
-                last_err = f"Gemini API ({api_model}) timeout/network error: {e}"
-                delay = backoff_schedule[min(attempts_on_current_model - 1, len(backoff_schedule) - 1)]
-                if attempts_on_current_model >= 2 and model_idx + 1 < len(fallback_chain):
-                    model_idx += 1
-                    attempts_on_current_model = 0
-                time.sleep(delay)
-                continue
-        else:
-            raise RuntimeError(last_err or "Gemini API failed after retry and fallback chain")
-    elif openai_key:
-        _LAST_USED_JUDGE_MODEL = "gpt-4o"
-        payload = json.dumps(
-            {
-                "model": "gpt-4o",
-                "temperature": 0.0,
-                "max_tokens": 16,
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": eval_msg},
-                ],
-            }
-        ).encode("utf-8")
-        for attempt in range(4):
-            req = urllib.request.Request(
-                "https://api.openai.com/v1/chat/completions",
-                data=payload,
-                headers={"content-type": "application/json", "authorization": f"Bearer {openai_key}"},
-                method="POST",
-            )
-            try:
-                with urllib.request.urlopen(req, timeout=30) as resp:
-                    body = json.loads(resp.read().decode("utf-8"))
-                    text = body.get("choices", [{}])[0].get("message", {}).get("content", "").strip().upper()
-                    break
-            except urllib.error.HTTPError as e:
-                err_msg = e.read().decode("utf-8", errors="replace")
-                if e.code in (503, 429, 500) and attempt < 3:
-                    time.sleep(backoff_schedule[attempt])
-                    continue
-                raise RuntimeError(f"OpenAI API error HTTP {e.code}: {err_msg}")
-    else:
-        raise RuntimeError(
-            "No Frontier Judge API key found in environment. Export ANTHROPIC_API_KEY, GEMINI_API_KEY, or OPENAI_API_KEY."
-        )
-
-    tokens = re.sub(r"[^A-Z]", " ", text).split()
-    for tok in reversed(tokens):
-        if tok in ("FIRST", "SECOND", "TIE"):
-            return tok
-    if "FIRST" in text:
-        return "FIRST"
-    if "SECOND" in text:
-        return "SECOND"
-    return "TIE"
-
-
-def pairwise_compare_debiased(
-    option_a: str,
-    option_b: str,
-    case_category: str = "standard",
-    register: str = "Engaged",
-    judge_model: str = "claude-4.5-opus",
-    prompt: str = "",
-    mode: str = "lint",
-) -> dict[str, Any]:
-    """Compare Option A vs Option B in both (A,B) and (B,A) orders using Stage-1 + optional Live Stage-2 Judge."""
-    if is_blocked_judge_model(judge_model):
-        raise ValueError(
-            f"Judge model '{judge_model}' is a Profile 4/5 fast/workhorse model. "
-            "Stage-2 voice evaluation requires a Profile-2 Frontier Judge (e.g., Claude 4.5 Opus or Gemini 4 Argon)."
-        )
-
-    effective_mode = "live" if (mode == "live" or (mode == "auto" and has_any_api_key())) else "lint"
-
-    s1_a = score_stage1_deterministic(option_a, case_category=case_category, register=register)
-    s1_b = score_stage1_deterministic(option_b, case_category=case_category, register=register)
-
-    stage2_ab = None
-    stage2_ba = None
-    if effective_mode == "live":
-        res_ab = _call_stage2_llm_judge_single(prompt, option_a, option_b, judge_model=judge_model)
-        stage2_ab = "A" if res_ab == "FIRST" else ("B" if res_ab == "SECOND" else "TIE")
-        res_ba = _call_stage2_llm_judge_single(prompt, option_b, option_a, judge_model=judge_model)
-        stage2_ba = "B" if res_ba == "FIRST" else ("A" if res_ba == "SECOND" else "TIE")
-        winner_ab = stage2_ab if s1_a["score"] >= s1_b["score"] else "B"
-        winner_ba_swapped = stage2_ba if s1_a["score"] >= s1_b["score"] else "B"
-    else:
-        winner_ab = "A" if s1_a["score"] > s1_b["score"] else ("B" if s1_b["score"] > s1_a["score"] else "TIE")
-        winner_ba_swapped = "B" if s1_b["score"] > s1_a["score"] else ("A" if s1_a["score"] > s1_b["score"] else "TIE")
-
-    consistent = winner_ab == winner_ba_swapped
-    return {
-        "winner": winner_ab if consistent else "TIE",
-        "position_consistent": consistent,
-        "evaluation_mode": effective_mode,
-        "judge_model_used": _LAST_USED_JUDGE_MODEL if effective_mode == "live" else "stage1-deterministic",
-        "score_a": s1_a["score"],
-        "score_b": s1_b["score"],
-        "stage2_ab": stage2_ab,
-        "stage2_ba": stage2_ba,
-        "violations_a": s1_a["violations"],
-        "violations_b": s1_b["violations"],
-    }
+# Stage-2 judging lives in eval_lib.judge and crosses the eval_lib.backends seam:
+# zero raw provider HTTP calls and zero mutable judge-model globals here.
 
 
 # ============================================================================
