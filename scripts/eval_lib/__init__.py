@@ -1,7 +1,8 @@
 """Shared evaluation library for Satori's harnesses.
 
-Imported by `scripts/run_evals.py` (offline lint and evidence suites) and
-`scripts/run_live_evals.py` (live suites against a pluggable backend):
+Imported by `scripts/run_evals.py`, the single canonical eval CLI, whose
+CLI parsing and suite dispatch live in `eval_lib.runner` (the legacy live
+and hybrid scripts are thin forwarding shims to it for one release):
 
     paths           repository locations
     datasets        benchmark registry and validating loaders
@@ -18,6 +19,7 @@ Imported by `scripts/run_evals.py` (offline lint and evidence suites) and
     static_suites   deterministic evidence suites shared by both runners
     selfcheck       offline end-to-end pipeline check for the mock backend
     backends        pi, OpenAI-compatible, Anthropic and mock model backends
+    runner          unified CLI parsing and suite dispatch behind `scripts/run_evals.py`
 
 Standard library only: the repository ships with zero Python dependencies.
 """

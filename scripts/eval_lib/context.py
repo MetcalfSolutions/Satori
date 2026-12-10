@@ -59,7 +59,7 @@ class RunContext:
     out_dir: pathlib.Path
     run_tag: str
     report_name: str
-    harness: str = "scripts/run_live_evals.py"
+    harness: str = "scripts/run_evals.py"
     # Non-default CLI flags of this run (" --out-dir ... --skill ..."), echoed in reproducibility commands.
     cli_suffix: str = ""
     # Which wording of the routing question the classification suites ask (see eval_lib.classification).

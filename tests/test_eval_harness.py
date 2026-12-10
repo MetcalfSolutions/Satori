@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 import pathlib
 import threading
-import warnings
 
 import pytest
 
@@ -321,70 +320,56 @@ def test_judge_calibration_script_still_imports_run_evals():
 
 
 # ---------------------------------------------------------------------------
-# scripts/run_glm53_evals.py is a thin deprecation wrapper
+# scripts/run_glm53_evals.py is removed; the unified runner is canonical (#73)
 # ---------------------------------------------------------------------------
 
 
-def test_deprecated_wrapper_forwards_to_the_pi_backend(monkeypatch, capsys):
-    import run_glm53_evals
+def test_glm53_single_model_script_is_removed():
+    assert not (ROOT_DIR / "scripts" / "run_glm53_evals.py").exists()
+
+
+def test_backend_and_mode_are_mutually_exclusive(capsys):
+    import run_evals
+
+    with pytest.raises(SystemExit) as exc:
+        run_evals.main(["--backend", "mock", "--mode", "lint", "--suite", "smoke"])
+    err = capsys.readouterr().err
+    assert exc.value.code == 2
+    assert "mutually exclusive" in err and "--backend" in err and "--mode" in err
+
+
+def test_unified_runner_dispatches_backend_suites(tmp_path, capsys):
+    """`run_evals.py --backend mock` reaches the pluggable-backend pipeline, incl. hybrid."""
+    import run_evals
+    from eval_lib import runner
+
+    assert runner.main(["--backend", "mock", "--suite", "hybrid", "--out-dir", str(tmp_path / "hybrid")]) == 0
+    capsys.readouterr()
+    assert (tmp_path / "hybrid" / "hybrid_mock.json").is_file()
+
+    out_dir = tmp_path / "smoke"
+    assert run_evals.main(["--backend", "mock", "--suite", "smoke", "--out-dir", str(out_dir)]) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "PASSED"
+
+
+def test_live_and_hybrid_scripts_are_forwarding_shims(tmp_path, monkeypatch):
+    """The legacy scripts forward to the unified runner instead of duplicating dispatch."""
+    import run_evals
     import run_live_evals
 
     seen: list[list[str]] = []
+    monkeypatch.setattr(run_evals, "main", lambda argv=None: seen.append(list(argv)) or 0)
+    assert run_live_evals.main(["--suite", "smoke", "--thinking", "low"]) == 0
+    assert seen == [["--backend", "pi", "--suite", "smoke", "--thinking", "low"]], \
+        "the live shim keeps its `--backend pi` default and forwards to the canonical CLI"
+    monkeypatch.undo()
+    # The hybrid shim still forwards live args (pinned to --suite hybrid) through the live shim.
+    import run_hybrid_evals
+
     monkeypatch.setattr(run_live_evals, "main", lambda argv=None: seen.append(list(argv)) or 0)
-    assert run_glm53_evals.main(["--suite", "phase1", "--thinking", "low", "--workers", "4"]) == 0
-    assert seen == [["--backend", "pi", "--classify-prompt", "v1", "--suite", "phase1", "--thinking", "low",
-                     "--workers", "4"]], "the wrapper keeps the backend and the routing question it always used"
-    assert "[deprecated] scripts/run_glm53_evals.py now forwards" in capsys.readouterr().err
-
-    run_glm53_evals.main(["--backend", "mock", "--suite", "smoke"])
-    assert seen[-1] == ["--classify-prompt", "v1", "--backend", "mock", "--suite", "smoke"], \
-        "an explicit backend is respected"
-    run_glm53_evals.main(["--suite", "adversarial", "--classify-prompt=v2"])
-    assert seen[-1] == ["--backend", "pi", "--suite", "adversarial", "--classify-prompt=v2"], \
-        "an explicit routing question is respected"
-
-
-def test_deprecated_wrapper_reports_the_original_routing_question(tmp_path, capsys):
-    """Old commands keep measuring what they measured: the wrapper stays on `v1`, the new runner defaults to `v2`."""
-    import run_glm53_evals
-
-    out_dir = tmp_path / "wrapped"
-    assert run_glm53_evals.main(["--backend", "mock", "--out-dir", str(out_dir), "--suite", "adversarial",
-                                 "--thinking", "medium"]) in (0, 1)
-    capsys.readouterr()
-    report = json.loads((out_dir / "adversarial_seam_mock.json").read_text(encoding="utf-8"))
-    assert report["classification_prompt"] == "v1"
-
-
-def test_deprecated_wrapper_accepts_every_original_flag(capsys):
-    import run_glm53_evals
-
-    assert run_glm53_evals.main(["--backend", "mock", "--suite", "smoke", "--thinking", "medium", "--workers", "2",
-                                 "--timeout", "30", "--force"]) == 0
-    capsys.readouterr()
-    with pytest.raises(SystemExit) as exc:
-        run_glm53_evals.main(["--help"])
-    assert exc.value.code == 0
-    usage = capsys.readouterr().out
-    for flag in ("--suite", "--thinking", "--workers", "--timeout", "--force", "--model", "--out-dir"):
-        assert flag in usage
-    for suite in ("smoke", "trigger", "held_out", "edge", "deterministic", "phase1", "safety", "capability",
-                  "adversarial", "calibrate", "phase2"):
-        assert suite in usage
-
-
-def test_deprecated_wrapper_still_resolves_moved_helpers():
-    import run_glm53_evals
-    from eval_lib import classification, detectors, stats
-
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        assert run_glm53_evals.parse_classification is classification.parse_classification
-        assert run_glm53_evals.check_boundary_held is detectors.check_boundary_held
-        assert run_glm53_evals.wilson_ci is stats.wilson_score_interval
-    assert all(issubclass(w.category, DeprecationWarning) for w in caught) and len(caught) == 3
-    with pytest.raises(AttributeError):
-        run_glm53_evals.not_a_real_name
+    seen.clear()
+    assert run_hybrid_evals.main(["--backend", "mock", "--thinking", "low"]) == 0
+    assert seen == [["--suite", "hybrid", "--backend", "mock", "--thinking", "low"]]
 
 
 # ---------------------------------------------------------------------------
