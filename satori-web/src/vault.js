@@ -25,23 +25,27 @@ function jsonResult(payload) {
  * user's vault are structurally impossible.
  */
 
+export const SCHEMA_VERSION = 2;
+
 /** The structural abstraction limit of the protocol (PRIVACY.md T4). */
-const MAX_SUMMARY_CHARS = 500;
+export const MAX_SUMMARY_CHARS = 500;
 
 /** The Continuity Note (v6.5) hard length limit, as the engine enforces. */
-const MAX_NOTE_CHARS = 600;
+export const MAX_NOTE_CHARS = 600;
 
 /** A theme not seen for this many days classifies as dormant in the arc. */
-const DORMANT_DAYS_THRESHOLD = 60;
+export const DORMANT_DAYS_THRESHOLD = 60;
 
 /** Review previews cap structural summaries for human display. */
-const REVIEW_SUMMARY_PREVIEW_CHARS = 160;
+export const REVIEW_SUMMARY_PREVIEW_CHARS = 160;
+
+export const ALLOWED_LAYERS = ["signal", "theme", "pattern", "dream", "graduation"];
 
 const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
 const PHONE_RE = /\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}\b/g;
 const SSN_RE = /\b\d{3}-\d{2}-\d{4}\b/g;
 
-const LAYER_PATTERN = "^(signal|theme|pattern|dream)$";
+const LAYER_PATTERN = "^(signal|theme|pattern|dream|graduation)$";
 
 /* ---------- Continuity Note sanitization (mirrors satori_memory.py) ---------- */
 
@@ -232,17 +236,20 @@ function enforcePermissions(target, isDir = false) {
   }
 }
 
-/** Opens (and ensures the schema of) the vault's SQLite index. */
-function connectDb(vaultDir) {
+/** Opens (and ensures the v2 schema of) the vault's SQLite index. */
+export function connectDb(vaultDir) {
   const dbPath = path.join(vaultDir, "index.db");
   const db = new DatabaseSync(dbPath);
   db.exec("PRAGMA secure_delete = ON;");
   db.exec("PRAGMA foreign_keys = ON;");
+  const isFreshDb = db
+    .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='signals'")
+    .get() === undefined;
   db.exec(`
     CREATE TABLE IF NOT EXISTS signals (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       theme TEXT NOT NULL,
-      layer TEXT NOT NULL CHECK(layer IN ('signal', 'theme', 'pattern', 'dream')),
+      layer TEXT NOT NULL CHECK(layer IN ('signal', 'theme', 'pattern', 'dream', 'graduation')),
       summary TEXT NOT NULL,
       recurrence_count INTEGER NOT NULL DEFAULT 1,
       session_date TEXT NOT NULL,
@@ -257,6 +264,16 @@ function connectDb(vaultDir) {
       session_date
     );
   `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS signal_events (
+      idempotency_key TEXT PRIMARY KEY,
+      signal_id INTEGER NOT NULL REFERENCES signals(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL
+    );
+  `);
+  if (isFreshDb) {
+    db.exec(`PRAGMA user_version = ${SCHEMA_VERSION};`);
+  }
   enforcePermissions(dbPath, false);
   return db;
 }
@@ -278,7 +295,7 @@ function defaultProfile() {
  * self-protecting `.gitignore`, a profile file, the SQLite index, and the
  * auto-maintained formulation and dream-layer files.
  */
-function ensureVault(vaultDir) {
+export function ensureVault(vaultDir) {
   fs.mkdirSync(vaultDir, { recursive: true });
   enforcePermissions(vaultDir, true);
   const sessionsDir = path.join(vaultDir, "sessions");
@@ -310,7 +327,7 @@ function ensureVault(vaultDir) {
  * at the protocol's 500-character limit and scrubs obvious PII, exactly as
  * the engine's `sanitize_structural_summary` does.
  */
-function sanitizeSummary(summary) {
+export function sanitizeSummary(summary) {
   const cleaned = String(summary).trim();
   if (cleaned.length > MAX_SUMMARY_CHARS) {
     throw new Error(
@@ -412,7 +429,7 @@ function appendSessionLine(vaultDir, date, line) {
  *
  * @returns {{ payload: object } | { error: string }}
  */
-function logSignal(vaultDir, args) {
+export function logSignal(vaultDir, args) {
   // Consent gate: an off-the-record moment is acknowledged and then dropped —
   // zero disk writes occur, exactly as the protocol's `--ephemeral` demands.
   if (args.ephemeral === true) {
@@ -428,14 +445,45 @@ function logSignal(vaultDir, args) {
 
   const theme = String(args.theme).trim();
   const layer = String(args.layer).trim().toLowerCase();
+  if (!ALLOWED_LAYERS.includes(layer)) {
+    return { error: `Invalid layer '${layer}'; expected one of ${ALLOWED_LAYERS.join(", ")}.` };
+  }
   const date = typeof args.session_date === "string" && args.session_date.length > 0
     ? args.session_date
     : today();
   const nowIso = new Date().toISOString();
+  const idemKey = typeof args.idempotency_key === "string" && args.idempotency_key.trim().length > 0
+    ? args.idempotency_key.trim()
+    : null;
 
   ensureVault(vaultDir);
   const db = connectDb(vaultDir);
   try {
+    if (idemKey !== null) {
+      const hit = db
+        .prepare(
+          "SELECT se.signal_id, s.theme, s.layer, s.recurrence_count, s.session_date " +
+            "FROM signal_events se JOIN signals s ON s.id = se.signal_id " +
+            "WHERE se.idempotency_key = ?",
+        )
+        .get(idemKey);
+      if (hit !== undefined) {
+        return {
+          payload: {
+            status: "logged",
+            id: Number(hit.signal_id),
+            theme: String(hit.theme),
+            layer: String(hit.layer),
+            recurrence_count: Number(hit.recurrence_count),
+            session_date: String(hit.session_date),
+            idempotency_key: idemKey,
+            deduplicated: true,
+            replay: "safe",
+          },
+        };
+      }
+    }
+
     const existing = db
       .prepare("SELECT id, recurrence_count, layer FROM signals WHERE lower(theme) = lower(?)")
       .get(theme);
@@ -475,19 +523,29 @@ function logSignal(vaultDir, args) {
       ).run(signalId, theme, effectiveLayer, cleaned, date);
     }
 
+    if (idemKey !== null) {
+      db.prepare(
+        "INSERT INTO signal_events(idempotency_key, signal_id, created_at) VALUES (?, ?, ?)",
+      ).run(idemKey, signalId, nowIso);
+    }
+
     appendSessionLine(vaultDir, date, sessionLine(signalId, theme, effectiveLayer, count, cleaned));
     rebuildMarkdownFiles(vaultDir, db);
 
-    return {
-      payload: {
-        status: "logged",
-        id: signalId,
-        theme,
-        layer: effectiveLayer,
-        recurrence_count: count,
-        session_date: date,
-      },
+    const payload = {
+      status: "logged",
+      id: signalId,
+      theme,
+      layer: effectiveLayer,
+      recurrence_count: count,
+      session_date: date,
     };
+    if (idemKey !== null) {
+      payload.idempotency_key = idemKey;
+      payload.deduplicated = false;
+      payload.replay = "safe";
+    }
+    return { payload };
   } finally {
     db.close();
   }
@@ -676,7 +734,7 @@ function arcPayload(vaultDir) {
  *
  * @returns {{ payload: object } | { error: string }}
  */
-function forgetEntries(vaultDir, { id, theme, session }) {
+export function forgetEntries(vaultDir, { id, theme, session }) {
   const hasSelector = id !== undefined || theme !== undefined || session !== undefined;
   if (!hasSelector) {
     return { error: "Specify at least one of id, theme, or session to forget." };
@@ -1006,7 +1064,8 @@ export function createVaultTools({ vaultRoot, userFor }) {
         pattern: LAYER_PATTERN,
         description:
           "Memory layer: 'signal' (first observation), 'theme' (confirmed pattern), " +
-          "'pattern' (cross-session core), or 'dream' (background watch, surfaced only at count 3+).",
+          "'pattern' (cross-session core), 'dream' (background watch, surfaced only at count 3+), " +
+          "or 'graduation' (explicit outgrowing milestone).",
       }),
       summary: str({
         description:
@@ -1022,8 +1081,11 @@ export function createVaultTools({ vaultRoot, userFor }) {
       session_date: opt(
         str({ description: "ISO date (YYYY-MM-DD) the signal belongs to; today by default." }),
       ),
+      idempotency_key: opt(
+        str({ description: "Optional idempotency key so retried writes do not duplicate." }),
+      ),
     }),
-    replay: "unsafe", // a rerun would double-count a recurrence
+    replay: "safe",
     // The memory engine is a single-writer protocol: recurrence counting is
     // only correct when writes to the same vault run one after another.
     executionMode: "sequential",

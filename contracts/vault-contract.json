@@ -1,0 +1,70 @@
+{
+  "schema_version": 2,
+  "constants": {
+    "max_summary_chars": 500,
+    "max_note_chars": 600,
+    "dormant_days_threshold": 60,
+    "review_summary_preview_chars": 160,
+    "allowed_layers": [
+      "signal",
+      "theme",
+      "pattern",
+      "dream",
+      "graduation"
+    ],
+    "movements": [
+      "emerging",
+      "shifting",
+      "stabilized",
+      "dormant"
+    ]
+  },
+  "tables": {
+    "signals": {
+      "columns": [
+        "id",
+        "theme",
+        "layer",
+        "summary",
+        "recurrence_count",
+        "session_date",
+        "updated_at"
+      ]
+    },
+    "signals_fts": {
+      "virtual": "fts5",
+      "columns": [
+        "theme",
+        "layer",
+        "summary",
+        "session_date"
+      ]
+    },
+    "signal_events": {
+      "columns": [
+        "idempotency_key",
+        "signal_id",
+        "created_at"
+      ],
+      "primary_key": "idempotency_key",
+      "foreign_key": {
+        "column": "signal_id",
+        "references": "signals(id)",
+        "on_delete": "CASCADE"
+      },
+      "zero_plaintext": true
+    }
+  },
+  "layer_promotion_rules": {
+    "signal_to_theme_at_count": 2,
+    "signal_or_theme_to_pattern_at_count": 3,
+    "preserved_layers": [
+      "dream",
+      "graduation"
+    ]
+  },
+  "idempotency": {
+    "replay": "safe",
+    "deduplicated_field": "deduplicated"
+  }
+}

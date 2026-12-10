@@ -14,7 +14,19 @@ import {
   submitPrompt,
   tempDir,
 } from "./helpers.js";
-import { classifyThemeMovement } from "../src/vault.js";
+import {
+  ALLOWED_LAYERS,
+  DORMANT_DAYS_THRESHOLD,
+  MAX_NOTE_CHARS,
+  MAX_SUMMARY_CHARS,
+  REVIEW_SUMMARY_PREVIEW_CHARS,
+  classifyThemeMovement,
+  connectDb,
+  ensureVault,
+  forgetEntries,
+  logSignal,
+  sanitizeSummary,
+} from "../src/vault.js";
 
 /** A valid data-only continuity note, as export-note produces. */
 const sampleNote = [
@@ -417,5 +429,172 @@ test("one user cannot reach another user's memory over the HTTP surface", async 
     assert.equal(graceReview.total_memories, 1);
   } finally {
     await server.close();
+  }
+});
+
+/* ---------- Vault v2 schema, idempotency & declarative parity ---------- */
+
+test("schema v2 initializes user_version=2, graduation layer, and signal_events cascade", async () => {
+  const vaultDir = path.join(await tempDir(), "v2-vault");
+  ensureVault(vaultDir);
+  const db = connectDb(vaultDir);
+  try {
+    const uv = db.prepare("PRAGMA user_version;").get();
+    assert.equal(uv.user_version, 2);
+
+    const tables = new Set(
+      db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name),
+    );
+    assert.ok(tables.has("signals"));
+    assert.ok(tables.has("signals_fts"));
+    assert.ok(tables.has("signal_events"));
+
+    const cols = db.prepare("PRAGMA table_info(signal_events);").all().map((r) => r.name);
+    assert.deepEqual(cols, ["idempotency_key", "signal_id", "created_at"]);
+
+    const fks = db.prepare("PRAGMA foreign_key_list(signal_events);").all();
+    assert.ok(fks.some((fk) => fk.table === "signals" && String(fk.on_delete).toUpperCase() === "CASCADE"));
+  } finally {
+    db.close();
+  }
+
+  const grad = logSignal(vaultDir, {
+    theme: "outgrowing the container",
+    layer: "graduation",
+    summary: "Steady footing named.",
+    session_date: "2026-01-15",
+    idempotency_key: "node-grad-1",
+  });
+  assert.equal(grad.error, undefined);
+  assert.equal(grad.payload.layer, "graduation");
+  assert.equal(grad.payload.replay, "safe");
+});
+
+test("vault_log_signal tool supports idempotency_key and replay: 'safe' over HTTP", async () => {
+  const server = await bootTestServer({
+    stubResponses: [
+      {
+        toolCalls: [
+          {
+            name: "vault_log_signal",
+            arguments: {
+              theme: "boundary clarity",
+              layer: "signal",
+              summary: "Held a clear boundary without over-explaining.",
+              idempotency_key: "http-idem-1",
+            },
+          },
+        ],
+      },
+      { text: "Logged once." },
+      {
+        toolCalls: [
+          {
+            name: "vault_log_signal",
+            arguments: {
+              theme: "boundary clarity",
+              layer: "signal",
+              summary: "Held a clear boundary without over-explaining.",
+              idempotency_key: "http-idem-1",
+            },
+          },
+        ],
+      },
+      (context) => {
+        const transcript = JSON.stringify(context.messages);
+        return fauxAssistantMessage(
+          transcript.includes('"deduplicated":true') || transcript.includes('\\"deduplicated\\": true')
+            ? "dedup: yes"
+            : "dedup: no",
+        );
+      },
+    ],
+  });
+  try {
+    const ada = await registerWithPin(server, "Ada");
+    const c1 = await createConversation(server, ada);
+    await submitPrompt(server, ada, c1.id, "I held a clear boundary.");
+
+    const c2 = await createConversation(server, ada);
+    await submitPrompt(server, ada, c2.id, "Retry the same signal.");
+
+    const review = await (await fetch(`http://127.0.0.1:${server.port}/api/vault/review`, {
+      headers: { Cookie: ada.header() },
+    })).json();
+    assert.equal(review.total_memories, 1);
+    assert.equal(review.active[0].recurrence_count, 1);
+  } finally {
+    await server.close();
+  }
+});
+
+test("declarative vault contract and golden fixtures match Node vault runtime", async () => {
+  const repoRoot = path.resolve(import.meta.dirname, "../..");
+  const contract = JSON.parse(
+    await fs.readFile(path.join(repoRoot, "contracts/vault-contract.json"), "utf8"),
+  );
+  const golden = JSON.parse(
+    await fs.readFile(path.join(repoRoot, "tests/fixtures/vault-golden.json"), "utf8"),
+  );
+
+  assert.equal(MAX_SUMMARY_CHARS, contract.constants.max_summary_chars);
+  assert.equal(MAX_NOTE_CHARS, contract.constants.max_note_chars);
+  assert.equal(DORMANT_DAYS_THRESHOLD, contract.constants.dormant_days_threshold);
+  assert.equal(REVIEW_SUMMARY_PREVIEW_CHARS, contract.constants.review_summary_preview_chars);
+  assert.deepEqual([...ALLOWED_LAYERS], contract.constants.allowed_layers);
+
+  for (const c of golden.movement_cases) {
+    assert.equal(
+      classifyThemeMovement(c.layer, c.recurrence_count, c.days_since_last_seen),
+      c.expected,
+    );
+  }
+
+  for (const sc of golden.sanitization_cases) {
+    const cleaned = sanitizeSummary(sc.input);
+    for (const token of sc.expected_contains) {
+      assert.ok(cleaned.includes(token), `expected ${token} in ${cleaned}`);
+    }
+  }
+
+  for (const seq of golden.log_signal_sequences) {
+    const vaultDir = path.join(await tempDir(), `golden-${seq.name}`);
+    ensureVault(vaultDir);
+
+    const dbInit = connectDb(vaultDir);
+    assert.equal(dbInit.prepare("PRAGMA user_version;").get().user_version, golden.schema_assertions.user_version);
+    dbInit.close();
+
+    let lastId = null;
+    for (const step of seq.steps) {
+      let res;
+      if (step.action === "log_signal") {
+        const outcome = logSignal(vaultDir, step.args);
+        assert.equal(outcome.error, undefined);
+        res = outcome.payload;
+        lastId = res.id;
+      } else if (step.action === "forget_last") {
+        assert.notEqual(lastId, null);
+        const outcome = forgetEntries(vaultDir, { id: lastId });
+        assert.equal(outcome.error, undefined);
+        res = outcome.payload;
+      } else {
+        assert.fail(`Unknown golden action: ${step.action}`);
+      }
+
+      for (const [k, expectedVal] of Object.entries(step.expect)) {
+        assert.equal(res[k], expectedVal, `${seq.name} ${k}: ${res[k]} !== ${expectedVal}`);
+      }
+
+      const db = connectDb(vaultDir);
+      try {
+        for (const [tableName, expectedCnt] of Object.entries(step.expect_counts)) {
+          const row = db.prepare(`SELECT COUNT(*) AS cnt FROM ${tableName}`).get();
+          assert.equal(Number(row.cnt), expectedCnt, `${seq.name} ${tableName} count`);
+        }
+      } finally {
+        db.close();
+      }
+    }
   }
 });

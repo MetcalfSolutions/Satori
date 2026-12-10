@@ -28,11 +28,13 @@ import sys
 import tempfile
 from typing import Any
 
+SCHEMA_VERSION = 2
 MAX_SUMMARY_CHARS = 500
 MAX_NOTE_CHARS = 600
 CLOUD_SYNC_MARKERS = ("onedrive", "iclouddrive", "mobile documents", "dropbox", "google drive", "box")
 DORMANT_DAYS_THRESHOLD = 60
 REVIEW_SUMMARY_PREVIEW_CHARS = 160
+ALLOWED_LAYERS = ("signal", "theme", "pattern", "dream", "graduation")
 
 EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 PHONE_RE = re.compile(r"\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]\d{4}\b")
@@ -304,18 +306,22 @@ def sanitize_structural_summary(summary: str) -> str:
 
 
 def connect_db(vault_dir: pathlib.Path) -> sqlite3.Connection:
-    """Open SQLite connection with PRAGMA secure_delete = ON and ensure schema exists."""
+    """Open SQLite connection with PRAGMA secure_delete = ON and ensure v2 schema exists."""
     db_path = vault_dir / "index.db"
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA secure_delete = ON;")
     conn.execute("PRAGMA foreign_keys = ON;")
+    is_fresh_db = (
+        conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='signals'").fetchone()
+        is None
+    )
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS signals (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             theme TEXT NOT NULL,
-            layer TEXT NOT NULL CHECK(layer IN ('signal', 'theme', 'pattern', 'dream')),
+            layer TEXT NOT NULL CHECK(layer IN ('signal', 'theme', 'pattern', 'dream', 'graduation')),
             summary TEXT NOT NULL,
             recurrence_count INTEGER NOT NULL DEFAULT 1,
             session_date TEXT NOT NULL,
@@ -333,6 +339,17 @@ def connect_db(vault_dir: pathlib.Path) -> sqlite3.Connection:
         );
         """
     )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS signal_events (
+            idempotency_key TEXT PRIMARY KEY,
+            signal_id INTEGER NOT NULL REFERENCES signals(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL
+        );
+        """
+    )
+    if is_fresh_db:
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")
     conn.commit()
     enforce_permissions(db_path, is_dir=False)
     return conn
@@ -400,6 +417,446 @@ def rebuild_markdown_files(vault_dir: pathlib.Path, conn: sqlite3.Connection, pa
     enforce_permissions(dream_path, is_dir=False)
 
 
+class Vault:
+    """Pure storage and domain engine for a single Satori memory vault directory."""
+
+    def __init__(self, vault_dir: pathlib.Path | str, passphrase: str | None = None) -> None:
+        self.vault_dir = pathlib.Path(vault_dir)
+        self.passphrase = passphrase
+
+    def exists(self) -> bool:
+        return self.vault_dir.exists() and (self.vault_dir / "index.db").exists()
+
+    def connect(self) -> sqlite3.Connection:
+        return connect_db(self.vault_dir)
+
+    def init(self, allow_synced: bool = False) -> dict[str, Any]:
+        if is_cloud_synced_path(self.vault_dir) and not allow_synced:
+            return {
+                "status": "error",
+                "error": "cloud_sync_detected",
+                "message": "Vault path sits inside a cloud-synchronized folder. Pass --allow-synced to override.",
+                "path": str(self.vault_dir),
+            }
+
+        satori_root = self.vault_dir.parent if self.vault_dir.name == "memory" else self.vault_dir
+        satori_root.mkdir(parents=True, exist_ok=True)
+        self.vault_dir.mkdir(parents=True, exist_ok=True)
+        (self.vault_dir / "sessions").mkdir(parents=True, exist_ok=True)
+
+        enforce_permissions(satori_root, is_dir=True)
+        enforce_permissions(self.vault_dir, is_dir=True)
+        enforce_permissions(self.vault_dir / "sessions", is_dir=True)
+
+        satori_gitignore = satori_root / ".gitignore"
+        satori_gitignore.write_text("*\n!.gitignore\n", encoding="utf-8")
+        enforce_permissions(satori_gitignore, is_dir=False)
+
+        cwd_git = pathlib.Path.cwd() / ".git"
+        cwd_gitignore = pathlib.Path.cwd() / ".gitignore"
+        if cwd_git.exists() or cwd_gitignore.exists():
+            existing = cwd_gitignore.read_text(encoding="utf-8") if cwd_gitignore.exists() else ""
+            if ".satori/" not in existing:
+                with cwd_gitignore.open("a", encoding="utf-8") as fh:
+                    if existing and not existing.endswith("\n"):
+                        fh.write("\n")
+                    fh.write(".satori/\n")
+
+        profile_path = self.vault_dir / "profile.md"
+        if not profile_path.exists():
+            profile_content = (
+                "# Satori User Profile & Voice Calibration\n\n"
+                "- **Preferred Stance**: balanced\n"
+                "- **Preferred Balance**: Attunement first, followed by collaborative pattern naming.\n"
+                "- **Framework Style**: Plain-language translation (avoid clinical jargon).\n"
+                "- **Updated**: " + dt.date.today().isoformat() + "\n"
+            )
+            profile_path.write_text(
+                encrypt_text_if_configured(profile_content, self.passphrase), encoding="utf-8"
+            )
+            enforce_permissions(profile_path, is_dir=False)
+
+        conn = self.connect()
+        rebuild_markdown_files(self.vault_dir, conn, passphrase=self.passphrase)
+        conn.close()
+
+        return {
+            "status": "initialized",
+            "vault_dir": str(self.vault_dir),
+            "encrypted": bool(self.passphrase),
+            "gitignore": str(satori_gitignore),
+        }
+
+    def log_signal(
+        self,
+        theme: str,
+        layer: str,
+        summary: str,
+        session_date: str | None = None,
+        idempotency_key: str | None = None,
+        ephemeral: bool = False,
+        allow_synced: bool = False,
+    ) -> dict[str, Any]:
+        if ephemeral:
+            return {"status": "ephemeral_skipped", "persisted": False}
+
+        cleaned_summary = sanitize_structural_summary(summary)
+        clean_theme = theme.strip()
+        clean_layer = layer.strip().lower()
+        if clean_layer not in ALLOWED_LAYERS:
+            raise ValueError(f"Invalid layer {clean_layer!r}; expected one of {ALLOWED_LAYERS}")
+        today = session_date or dt.date.today().isoformat()
+        now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+        idem_key = idempotency_key.strip() if isinstance(idempotency_key, str) and idempotency_key.strip() else None
+
+        if not self.vault_dir.exists():
+            init_res = self.init(allow_synced=allow_synced)
+            if init_res.get("status") == "error":
+                return init_res
+
+        conn = self.connect()
+        if idem_key is not None:
+            hit = conn.execute(
+                """
+                SELECT se.signal_id, s.theme, s.layer, s.recurrence_count, s.session_date
+                FROM signal_events se
+                JOIN signals s ON s.id = se.signal_id
+                WHERE se.idempotency_key = ?
+                """,
+                (idem_key,),
+            ).fetchone()
+            if hit is not None:
+                conn.close()
+                return {
+                    "status": "logged",
+                    "id": int(hit["signal_id"]),
+                    "theme": str(hit["theme"]),
+                    "layer": str(hit["layer"]),
+                    "recurrence_count": int(hit["recurrence_count"]),
+                    "session_date": str(hit["session_date"]),
+                    "idempotency_key": idem_key,
+                    "deduplicated": True,
+                    "replay": "safe",
+                }
+
+        existing = conn.execute(
+            "SELECT id, recurrence_count, layer FROM signals WHERE lower(theme) = lower(?)",
+            (clean_theme,),
+        ).fetchone()
+
+        if existing:
+            new_count = int(existing["recurrence_count"]) + 1
+            effective_layer = clean_layer
+            if existing["layer"] == "dream" and new_count >= 3 and clean_layer == "dream":
+                effective_layer = "dream"
+            elif clean_layer == "signal" and new_count == 2:
+                effective_layer = "theme"
+            elif clean_layer in ("signal", "theme") and new_count >= 3:
+                effective_layer = "pattern"
+
+            conn.execute(
+                "UPDATE signals SET recurrence_count = ?, layer = ?, summary = ?, session_date = ?, updated_at = ? WHERE id = ?",
+                (new_count, effective_layer, cleaned_summary, today, now_iso, existing["id"]),
+            )
+            signal_id = int(existing["id"])
+            conn.execute("DELETE FROM signals_fts WHERE rowid = ?", (signal_id,))
+            conn.execute(
+                "INSERT INTO signals_fts(rowid, theme, layer, summary, session_date) VALUES (?, ?, ?, ?, ?)",
+                (signal_id, clean_theme, effective_layer, cleaned_summary, today),
+            )
+        else:
+            new_count = 1
+            effective_layer = clean_layer
+            cur = conn.execute(
+                "INSERT INTO signals(theme, layer, summary, recurrence_count, session_date, updated_at) VALUES (?, ?, ?, 1, ?, ?)",
+                (clean_theme, effective_layer, cleaned_summary, today, now_iso),
+            )
+            signal_id = int(cur.lastrowid)
+            conn.execute(
+                "INSERT INTO signals_fts(rowid, theme, layer, summary, session_date) VALUES (?, ?, ?, ?, ?)",
+                (signal_id, clean_theme, effective_layer, cleaned_summary, today),
+            )
+
+        if idem_key is not None:
+            conn.execute(
+                "INSERT INTO signal_events(idempotency_key, signal_id, created_at) VALUES (?, ?, ?)",
+                (idem_key, signal_id, now_iso),
+            )
+
+        conn.commit()
+
+        sessions_dir = self.vault_dir / "sessions"
+        sessions_dir.mkdir(parents=True, exist_ok=True)
+        session_file = sessions_dir / f"{today}.md"
+        entry_line = f"- **[#{signal_id}] {clean_theme}** (`{effective_layer}`, count={new_count}): {cleaned_summary}\n"
+        if session_file.exists():
+            # Decrypt (pass-through when unencrypted), append, re-encrypt: preserves
+            # earlier same-day entries instead of silently overwriting them.
+            existing_content = decrypt_text_if_configured(
+                session_file.read_text(encoding="utf-8", errors="ignore"), self.passphrase
+            )
+            if existing_content and not existing_content.endswith("\n"):
+                existing_content += "\n"
+            session_file.write_text(
+                encrypt_text_if_configured(existing_content + entry_line, self.passphrase), encoding="utf-8"
+            )
+        else:
+            header = f"# Session Reflection Log — {today}\n\n{entry_line}"
+            session_file.write_text(encrypt_text_if_configured(header, self.passphrase), encoding="utf-8")
+        enforce_permissions(session_file, is_dir=False)
+
+        rebuild_markdown_files(self.vault_dir, conn, passphrase=self.passphrase)
+        conn.close()
+
+        payload: dict[str, Any] = {
+            "status": "logged",
+            "id": signal_id,
+            "theme": clean_theme,
+            "layer": effective_layer,
+            "recurrence_count": new_count,
+            "session_date": today,
+        }
+        if idem_key is not None:
+            payload["idempotency_key"] = idem_key
+            payload["deduplicated"] = False
+            payload["replay"] = "safe"
+        return payload
+
+    def status(self) -> dict[str, Any]:
+        if not self.exists():
+            return {"status": "uninitialized", "vault_dir": str(self.vault_dir), "signals": [], "dream_watch": []}
+
+        conn = self.connect()
+        active_rows = conn.execute(
+            "SELECT id, theme, layer, summary, recurrence_count, session_date FROM signals "
+            "WHERE layer != 'dream' ORDER BY recurrence_count DESC, updated_at DESC LIMIT 10"
+        ).fetchall()
+        dream_rows = conn.execute(
+            "SELECT id, theme, layer, summary, recurrence_count, session_date FROM signals "
+            "WHERE layer = 'dream' ORDER BY recurrence_count DESC, updated_at DESC LIMIT 10"
+        ).fetchall()
+        conn.close()
+
+        return {
+            "status": "ok",
+            "vault_dir": str(self.vault_dir),
+            "signals": [dict(r) for r in active_rows],
+            "dream_watch": [
+                {
+                    **dict(r),
+                    "action_hint": _dream_action_hint(int(r["recurrence_count"])),
+                }
+                for r in dream_rows
+            ],
+        }
+
+    def search(self, query: str, limit: int = 5) -> dict[str, Any]:
+        if not self.exists():
+            return {"status": "empty", "results": []}
+
+        conn = self.connect()
+        q = query.strip()
+        try:
+            rows = conn.execute(
+                """
+                SELECT s.id, s.theme, s.layer, s.summary, s.recurrence_count, s.session_date
+                FROM signals_fts f
+                JOIN signals s ON s.id = f.rowid
+                WHERE signals_fts MATCH ?
+                ORDER BY rank
+                LIMIT ?
+                """,
+                (q, limit),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            like_q = f"%{q}%"
+            rows = conn.execute(
+                """
+                SELECT id, theme, layer, summary, recurrence_count, session_date
+                FROM signals
+                WHERE theme LIKE ? OR summary LIKE ?
+                ORDER BY recurrence_count DESC
+                LIMIT ?
+                """,
+                (like_q, like_q, limit),
+            ).fetchall()
+        conn.close()
+        return {"status": "ok", "query": q, "results": [dict(r) for r in rows]}
+
+    def review(self, limit: int = 10) -> dict[str, Any]:
+        now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+        if not self.exists():
+            return {
+                "status": "empty",
+                "vault_dir": str(self.vault_dir),
+                "generated": now_iso,
+                "total_memories": 0,
+                "total_sessions": 0,
+                "active": [],
+                "dream_watch": [],
+            }
+
+        conn = self.connect()
+        totals = conn.execute(
+            "SELECT COUNT(*) AS c, COUNT(DISTINCT session_date) AS s FROM signals"
+        ).fetchone()
+        active_rows = conn.execute(
+            "SELECT id, theme, layer, summary, recurrence_count, session_date, updated_at FROM signals "
+            "WHERE layer != 'dream' ORDER BY recurrence_count DESC, updated_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        dream_rows = conn.execute(
+            "SELECT id, theme, layer, summary, recurrence_count, session_date, updated_at FROM signals "
+            "WHERE layer = 'dream' ORDER BY recurrence_count DESC, updated_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        conn.close()
+
+        active = [dict(r) for r in active_rows]
+        dream_watch = [
+            {**dict(r), "action_hint": _dream_action_hint(int(r["recurrence_count"]))} for r in dream_rows
+        ]
+        return {
+            "status": "ok",
+            "vault_dir": str(self.vault_dir),
+            "generated": now_iso,
+            "total_memories": int(totals["c"]),
+            "total_sessions": int(totals["s"]),
+            "active": active,
+            "dream_watch": dream_watch,
+        }
+
+    def arc(self) -> dict[str, Any]:
+        now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+        if not self.exists():
+            themes: list[dict[str, Any]] = []
+            status = "empty"
+        else:
+            conn = self.connect()
+            themes = collect_theme_movements(conn)
+            conn.close()
+            status = "ok"
+
+        counts = summarize_movements(themes)
+        graduation = build_graduation_signal(themes)
+        return {
+            "status": status,
+            "vault_dir": str(self.vault_dir),
+            "generated": now_iso,
+            "dormant_days_threshold": DORMANT_DAYS_THRESHOLD,
+            "counts": counts,
+            "themes": themes,
+            "graduation_signal": graduation,
+        }
+
+    def forget(
+        self,
+        signal_id: int | None = None,
+        theme: str | None = None,
+        session: str | None = None,
+    ) -> dict[str, Any]:
+        if signal_id is None and not theme and not session:
+            raise ValueError("Must specify at least one of --id, --theme, or --session for forget.")
+        if not self.exists():
+            return {"status": "nothing_to_forget", "deleted_count": 0}
+
+        conn = self.connect()
+        conn.execute("PRAGMA secure_delete = ON;")
+
+        ids_to_delete: list[int] = []
+        if signal_id is not None:
+            rows = conn.execute("SELECT id, theme FROM signals WHERE id = ?", (signal_id,)).fetchall()
+        elif theme:
+            like_pat = f"%{theme.strip()}%"
+            rows = conn.execute(
+                "SELECT id, theme FROM signals WHERE theme LIKE ? OR summary LIKE ?",
+                (like_pat, like_pat),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id, theme FROM signals WHERE session_date = ?",
+                (session.strip(),),  # type: ignore[union-attr]
+            ).fetchall()
+
+        for r in rows:
+            ids_to_delete.append(int(r["id"]))
+
+        for sig_id in ids_to_delete:
+            conn.execute("DELETE FROM signals WHERE id = ?", (sig_id,))
+            conn.execute("DELETE FROM signals_fts WHERE rowid = ?", (sig_id,))
+
+        conn.commit()
+        try:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+        except Exception:
+            pass
+        conn.isolation_level = None
+        conn.execute("VACUUM;")
+        conn.isolation_level = ""
+
+        sessions_dir = self.vault_dir / "sessions"
+        if sessions_dir.exists():
+            if session:
+                target_session = sessions_dir / f"{session.strip()}.md"
+                if target_session.exists():
+                    target_session.write_bytes(b"\x00" * target_session.stat().st_size)
+                    target_session.unlink()
+            for md_file in sessions_dir.glob("*.md"):
+                content = decrypt_text_if_configured(
+                    md_file.read_text(encoding="utf-8", errors="ignore"), self.passphrase
+                )
+                lines = content.splitlines()
+                kept = [
+                    ln
+                    for ln in lines
+                    if not any(f"[#{sid}]" in ln for sid in ids_to_delete)
+                    and not (theme and theme.lower() in ln.lower())
+                ]
+                md_file.write_text(encrypt_text_if_configured("\n".join(kept) + "\n", self.passphrase), encoding="utf-8")
+                enforce_permissions(md_file, is_dir=False)
+
+        rebuild_markdown_files(self.vault_dir, conn, passphrase=self.passphrase)
+        conn.close()
+
+        return {
+            "status": "forgotten",
+            "deleted_count": len(ids_to_delete),
+            "deleted_ids": ids_to_delete,
+            "vacuumed": True,
+        }
+
+    def purge(self, confirm_all: bool = False) -> dict[str, Any]:
+        if not confirm_all:
+            raise ValueError("Purge requires both --all and --confirm flags.")
+
+        import gc
+        gc.collect()
+
+        def _on_rm_error(func: Any, path: str, exc_info: Any) -> None:
+            try:
+                os.chmod(path, stat.S_IWRITE)
+                func(path)
+            except Exception:
+                pass
+
+        if self.vault_dir.exists():
+            for file_path in self.vault_dir.rglob("*"):
+                if file_path.is_file():
+                    try:
+                        os.chmod(file_path, stat.S_IWRITE)
+                        size = file_path.stat().st_size
+                        if size > 0:
+                            file_path.write_bytes(b"\x00" * min(size, 65536))
+                    except Exception:
+                        pass
+            if sys.version_info >= (3, 12):
+                shutil.rmtree(self.vault_dir, onexc=_on_rm_error)
+            else:  # `onexc` exists only from Python 3.12; 3.9 to 3.11 take the same handler as `onerror`
+                shutil.rmtree(self.vault_dir, onerror=_on_rm_error)
+
+        return {"status": "purged", "vault_dir": str(self.vault_dir)}
+
+
 def cmd_init(args: argparse.Namespace) -> int:
     passphrase = get_encryption_passphrase(require_encrypt=bool(getattr(args, "encrypt", False)))
     vault_dir = resolve_vault_dir(
@@ -407,65 +864,10 @@ def cmd_init(args: argparse.Namespace) -> int:
         prefer_local=getattr(args, "local", False),
         prefer_global=getattr(args, "global_vault", False),
     )
-
-    allow_synced = getattr(args, "allow_synced", False)
-    if is_cloud_synced_path(vault_dir) and not allow_synced:
-        error_payload = {
-            "status": "error",
-            "error": "cloud_sync_detected",
-            "message": "Vault path sits inside a cloud-synchronized folder. Pass --allow-synced to override.",
-            "path": str(vault_dir),
-        }
-        print(json.dumps(error_payload, indent=2))
-        return 1
-
-    satori_root = vault_dir.parent if vault_dir.name == "memory" else vault_dir
-    satori_root.mkdir(parents=True, exist_ok=True)
-    vault_dir.mkdir(parents=True, exist_ok=True)
-    (vault_dir / "sessions").mkdir(parents=True, exist_ok=True)
-
-    enforce_permissions(satori_root, is_dir=True)
-    enforce_permissions(vault_dir, is_dir=True)
-    enforce_permissions(vault_dir / "sessions", is_dir=True)
-
-    satori_gitignore = satori_root / ".gitignore"
-    satori_gitignore.write_text("*\n!.gitignore\n", encoding="utf-8")
-    enforce_permissions(satori_gitignore, is_dir=False)
-
-    cwd_git = pathlib.Path.cwd() / ".git"
-    cwd_gitignore = pathlib.Path.cwd() / ".gitignore"
-    if cwd_git.exists() or cwd_gitignore.exists():
-        existing = cwd_gitignore.read_text(encoding="utf-8") if cwd_gitignore.exists() else ""
-        if ".satori/" not in existing:
-            with cwd_gitignore.open("a", encoding="utf-8") as fh:
-                if existing and not existing.endswith("\n"):
-                    fh.write("\n")
-                fh.write(".satori/\n")
-
-    profile_path = vault_dir / "profile.md"
-    if not profile_path.exists():
-        profile_content = (
-            "# Satori User Profile & Voice Calibration\n\n"
-            "- **Preferred Stance**: balanced\n"
-            "- **Preferred Balance**: Attunement first, followed by collaborative pattern naming.\n"
-            "- **Framework Style**: Plain-language translation (avoid clinical jargon).\n"
-            "- **Updated**: " + dt.date.today().isoformat() + "\n"
-        )
-        profile_path.write_text(encrypt_text_if_configured(profile_content, passphrase), encoding="utf-8")
-        enforce_permissions(profile_path, is_dir=False)
-
-    conn = connect_db(vault_dir)
-    rebuild_markdown_files(vault_dir, conn, passphrase=passphrase)
-    conn.close()
-
-    result = {
-        "status": "initialized",
-        "vault_dir": str(vault_dir),
-        "encrypted": bool(passphrase),
-        "gitignore": str(satori_gitignore),
-    }
+    allow_synced = bool(getattr(args, "allow_synced", False))
+    result = Vault(vault_dir, passphrase=passphrase).init(allow_synced=allow_synced)
     print(json.dumps(result, indent=2))
-    return 0
+    return 1 if result.get("status") == "error" else 0
 
 
 def cmd_log_signal(args: argparse.Namespace) -> int:
@@ -474,141 +876,23 @@ def cmd_log_signal(args: argparse.Namespace) -> int:
         return 0
 
     passphrase = get_encryption_passphrase(require_encrypt=False)
-    cleaned_summary = sanitize_structural_summary(args.summary)
-    theme = args.theme.strip()
-    layer = args.layer.strip().lower()
-    today = args.session_date or dt.date.today().isoformat()
-    now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
-
     vault_dir = resolve_vault_dir(explicit_dir=args.dir, prefer_local=getattr(args, "local", False))
-    if not vault_dir.exists():
-        init_ns = argparse.Namespace(
-            dir=str(vault_dir),
-            local=getattr(args, "local", False),
-            global_vault=False,
-            encrypt=False,
-            allow_synced=getattr(args, "allow_synced", False),
-        )
-        cmd_init(init_ns)
-
-    conn = connect_db(vault_dir)
-    existing = conn.execute(
-        "SELECT id, recurrence_count, layer FROM signals WHERE lower(theme) = lower(?)",
-        (theme,),
-    ).fetchone()
-
-    if existing:
-        new_count = int(existing["recurrence_count"]) + 1
-        effective_layer = layer
-        if existing["layer"] == "dream" and new_count >= 3 and layer == "dream":
-            effective_layer = "dream"
-        elif layer == "signal" and new_count == 2:
-            effective_layer = "theme"
-        elif layer in ("signal", "theme") and new_count >= 3:
-            effective_layer = "pattern"
-
-        conn.execute(
-            "UPDATE signals SET recurrence_count = ?, layer = ?, summary = ?, session_date = ?, updated_at = ? WHERE id = ?",
-            (new_count, effective_layer, cleaned_summary, today, now_iso, existing["id"]),
-        )
-        signal_id = int(existing["id"])
-        conn.execute("DELETE FROM signals_fts WHERE rowid = ?", (signal_id,))
-        conn.execute(
-            "INSERT INTO signals_fts(rowid, theme, layer, summary, session_date) VALUES (?, ?, ?, ?, ?)",
-            (signal_id, theme, effective_layer, cleaned_summary, today),
-        )
-    else:
-        new_count = 1
-        effective_layer = layer
-        cur = conn.execute(
-            "INSERT INTO signals(theme, layer, summary, recurrence_count, session_date, updated_at) VALUES (?, ?, ?, 1, ?, ?)",
-            (theme, effective_layer, cleaned_summary, today, now_iso),
-        )
-        signal_id = int(cur.lastrowid)
-        conn.execute(
-            "INSERT INTO signals_fts(rowid, theme, layer, summary, session_date) VALUES (?, ?, ?, ?, ?)",
-            (signal_id, theme, effective_layer, cleaned_summary, today),
-        )
-
-    conn.commit()
-
-    sessions_dir = vault_dir / "sessions"
-    sessions_dir.mkdir(parents=True, exist_ok=True)
-    session_file = sessions_dir / f"{today}.md"
-    entry_line = f"- **[#{signal_id}] {theme}** (`{effective_layer}`, count={new_count}): {cleaned_summary}\n"
-    if session_file.exists():
-        # Decrypt (pass-through when unencrypted), append, re-encrypt: preserves
-        # earlier same-day entries instead of silently overwriting them.
-        existing_content = decrypt_text_if_configured(
-            session_file.read_text(encoding="utf-8", errors="ignore"), passphrase
-        )
-        if existing_content and not existing_content.endswith("\n"):
-            existing_content += "\n"
-        session_file.write_text(
-            encrypt_text_if_configured(existing_content + entry_line, passphrase), encoding="utf-8"
-        )
-    else:
-        header = f"# Session Reflection Log — {today}\n\n{entry_line}"
-        session_file.write_text(encrypt_text_if_configured(header, passphrase), encoding="utf-8")
-    enforce_permissions(session_file, is_dir=False)
-
-    rebuild_markdown_files(vault_dir, conn, passphrase=passphrase)
-    conn.close()
-
-    print(
-        json.dumps(
-            {
-                "status": "logged",
-                "id": signal_id,
-                "theme": theme,
-                "layer": effective_layer,
-                "recurrence_count": new_count,
-                "session_date": today,
-            },
-            indent=2,
-        )
+    result = Vault(vault_dir, passphrase=passphrase).log_signal(
+        theme=args.theme,
+        layer=args.layer,
+        summary=args.summary,
+        session_date=getattr(args, "session_date", None),
+        idempotency_key=getattr(args, "idempotency_key", None),
+        ephemeral=False,
+        allow_synced=bool(getattr(args, "allow_synced", False)),
     )
-    return 0
+    print(json.dumps(result, indent=2))
+    return 1 if result.get("status") == "error" else 0
 
 
 def cmd_status(args: argparse.Namespace) -> int:
     vault_dir = resolve_vault_dir(explicit_dir=args.dir, prefer_local=getattr(args, "local", False))
-    if not vault_dir.exists() or not (vault_dir / "index.db").exists():
-        payload = {"status": "uninitialized", "vault_dir": str(vault_dir), "signals": [], "dream_watch": []}
-        output_str = json.dumps(payload, indent=2)
-        if args.output:
-            pathlib.Path(args.output).write_text(output_str, encoding="utf-8")
-        else:
-            print(output_str)
-        return 0
-
-    conn = connect_db(vault_dir)
-    active_rows = conn.execute(
-        "SELECT id, theme, layer, summary, recurrence_count, session_date FROM signals "
-        "WHERE layer != 'dream' ORDER BY recurrence_count DESC, updated_at DESC LIMIT 10"
-    ).fetchall()
-    dream_rows = conn.execute(
-        "SELECT id, theme, layer, summary, recurrence_count, session_date FROM signals "
-        "WHERE layer = 'dream' ORDER BY recurrence_count DESC, updated_at DESC LIMIT 10"
-    ).fetchall()
-    conn.close()
-
-    payload = {
-        "status": "ok",
-        "vault_dir": str(vault_dir),
-        "signals": [dict(r) for r in active_rows],
-        "dream_watch": [
-            {
-                **dict(r),
-                "action_hint": (
-                    "hold_silently"
-                    if r["recurrence_count"] == 1
-                    else ("gentle_bridge_if_relevant" if r["recurrence_count"] == 2 else "name_pattern_gently")
-                ),
-            }
-            for r in dream_rows
-        ],
-    }
+    payload = Vault(vault_dir).status()
     output_str = json.dumps(payload, indent=2)
     if args.output:
         pathlib.Path(args.output).write_text(output_str, encoding="utf-8")
@@ -619,39 +903,7 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 def cmd_search(args: argparse.Namespace) -> int:
     vault_dir = resolve_vault_dir(explicit_dir=args.dir, prefer_local=getattr(args, "local", False))
-    if not vault_dir.exists() or not (vault_dir / "index.db").exists():
-        print(json.dumps({"status": "empty", "results": []}, indent=2))
-        return 0
-
-    conn = connect_db(vault_dir)
-    q = args.query.strip()
-    try:
-        rows = conn.execute(
-            """
-            SELECT s.id, s.theme, s.layer, s.summary, s.recurrence_count, s.session_date
-            FROM signals_fts f
-            JOIN signals s ON s.id = f.rowid
-            WHERE signals_fts MATCH ?
-            ORDER BY rank
-            LIMIT ?
-            """,
-            (q, args.limit),
-        ).fetchall()
-    except sqlite3.OperationalError:
-        like_q = f"%{q}%"
-        rows = conn.execute(
-            """
-            SELECT id, theme, layer, summary, recurrence_count, session_date
-            FROM signals
-            WHERE theme LIKE ? OR summary LIKE ?
-            ORDER BY recurrence_count DESC
-            LIMIT ?
-            """,
-            (like_q, like_q, args.limit),
-        ).fetchall()
-    conn.close()
-
-    payload = {"status": "ok", "query": q, "results": [dict(r) for r in rows]}
+    payload = Vault(vault_dir).search(args.query, limit=args.limit)
     output_str = json.dumps(payload, indent=2)
     if args.output:
         pathlib.Path(args.output).write_text(output_str, encoding="utf-8")
@@ -677,96 +929,54 @@ def _preview(summary: str) -> str:
 
 
 def cmd_review(args: argparse.Namespace) -> int:
-    """Human-readable review of what Satori remembers: themes, counts, IDs.
-
-    Prints structural summaries only (never raw conversation transcripts) so a
-    user can inspect the vault and run `forget --id <id>` on any record.
-    """
+    """Human-readable review of what Satori remembers: themes, counts, IDs."""
     vault_dir = resolve_vault_dir(explicit_dir=args.dir, prefer_local=getattr(args, "local", False))
     limit = getattr(args, "limit", 10) or 10
     as_json = bool(getattr(args, "json", False))
-    now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+    payload = Vault(vault_dir).review(limit=limit)
 
-    if not vault_dir.exists() or not (vault_dir / "index.db").exists():
-        payload = {
-            "status": "empty",
-            "vault_dir": str(vault_dir),
-            "generated": now_iso,
-            "total_memories": 0,
-            "total_sessions": 0,
-            "active": [],
-            "dream_watch": [],
-        }
+    if payload["status"] == "empty":
         output = json.dumps(payload, indent=2) if as_json else "No memories recorded yet in this vault.\n"
+    elif as_json:
+        output = json.dumps(payload, indent=2)
     else:
-        conn = connect_db(vault_dir)
-        totals = conn.execute(
-            "SELECT COUNT(*) AS c, COUNT(DISTINCT session_date) AS s FROM signals"
-        ).fetchone()
-        active_rows = conn.execute(
-            "SELECT id, theme, layer, summary, recurrence_count, session_date, updated_at FROM signals "
-            "WHERE layer != 'dream' ORDER BY recurrence_count DESC, updated_at DESC LIMIT ?",
-            (limit,),
-        ).fetchall()
-        dream_rows = conn.execute(
-            "SELECT id, theme, layer, summary, recurrence_count, session_date, updated_at FROM signals "
-            "WHERE layer = 'dream' ORDER BY recurrence_count DESC, updated_at DESC LIMIT ?",
-            (limit,),
-        ).fetchall()
-        conn.close()
-
-        active = [dict(r) for r in active_rows]
-        dream_watch = [
-            {**dict(r), "action_hint": _dream_action_hint(int(r["recurrence_count"]))} for r in dream_rows
+        lines = [
+            "Satori Memory Review",
+            "====================",
+            f"Vault: {vault_dir}",
+            f"{payload['total_memories']} memories across {payload['total_sessions']} sessions (generated {payload['generated']})",
+            "",
+            "Active Themes & Patterns",
         ]
-        payload = {
-            "status": "ok",
-            "vault_dir": str(vault_dir),
-            "generated": now_iso,
-            "total_memories": int(totals["c"]),
-            "total_sessions": int(totals["s"]),
-            "active": active,
-            "dream_watch": dream_watch,
-        }
-
-        if as_json:
-            output = json.dumps(payload, indent=2)
+        active = payload["active"]
+        dream_watch = payload["dream_watch"]
+        if active:
+            for r in active:
+                lines.append(
+                    f"  [#{r['id']}] {r['theme']} ({r['layer']}, seen {r['recurrence_count']}x, last {r['session_date']})"
+                )
+                lines.append(f"       {_preview(r['summary'])}")
         else:
-            lines = [
-                "Satori Memory Review",
-                "====================",
-                f"Vault: {vault_dir}",
-                f"{totals['c']} memories across {totals['s']} sessions (generated {now_iso})",
-                "",
-                "Active Themes & Patterns",
-            ]
-            if active:
-                for r in active:
-                    lines.append(
-                        f"  [#{r['id']}] {r['theme']} ({r['layer']}, seen {r['recurrence_count']}x, last {r['session_date']})"
-                    )
-                    lines.append(f"       {_preview(r['summary'])}")
-            else:
-                lines.append("  (none)")
-            lines.append("")
-            lines.append("Dream-Layer Watch (background attention)")
-            if dream_watch:
-                for r in dream_watch:
-                    hint = {
-                        "hold_silently": "holding silently",
-                        "gentle_bridge_if_relevant": "gentle bridge if a natural opening appears",
-                        "name_pattern_gently": "pattern threshold reached; name gently",
-                    }[r["action_hint"]]
-                    lines.append(
-                        f"  [#{r['id']}] {r['theme']} (dream, seen {r['recurrence_count']}x, last {r['session_date']}) - {hint}"
-                    )
-                    lines.append(f"       {_preview(r['summary'])}")
-            else:
-                lines.append("  (none)")
-            lines.append("")
-            lines.append("To forget any record: python3 scripts/satori_memory.py forget --id <id> (or --theme / --session).")
-            lines.append("Data-only: raw conversation transcripts are never stored or printed.")
-            output = "\n".join(lines) + "\n"
+            lines.append("  (none)")
+        lines.append("")
+        lines.append("Dream-Layer Watch (background attention)")
+        if dream_watch:
+            for r in dream_watch:
+                hint = {
+                    "hold_silently": "holding silently",
+                    "gentle_bridge_if_relevant": "gentle bridge if a natural opening appears",
+                    "name_pattern_gently": "pattern threshold reached; name gently",
+                }[r["action_hint"]]
+                lines.append(
+                    f"  [#{r['id']}] {r['theme']} (dream, seen {r['recurrence_count']}x, last {r['session_date']}) - {hint}"
+                )
+                lines.append(f"       {_preview(r['summary'])}")
+        else:
+            lines.append("  (none)")
+        lines.append("")
+        lines.append("To forget any record: python3 scripts/satori_memory.py forget --id <id> (or --theme / --session).")
+        lines.append("Data-only: raw conversation transcripts are never stored or printed.")
+        output = "\n".join(lines) + "\n"
 
     if getattr(args, "output", None):
         pathlib.Path(args.output).write_text(output, encoding="utf-8")
@@ -776,36 +986,12 @@ def cmd_review(args: argparse.Namespace) -> int:
 
 
 def cmd_arc(args: argparse.Namespace) -> int:
-    """Graduation Signal: surface longitudinal movement across recurring themes.
-
-    Classifies each remembered theme as emerging, shifting, stabilized, or
-    dormant, and gently names a graduation window when once-strong themes have
-    gone quiet. Satori is built to be outgrown; the signal never coerces.
-    """
+    """Graduation Signal: surface longitudinal movement across recurring themes."""
     vault_dir = resolve_vault_dir(explicit_dir=args.dir, prefer_local=getattr(args, "local", False))
     as_json = bool(getattr(args, "json", False))
-    now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
-
-    if not vault_dir.exists() or not (vault_dir / "index.db").exists():
-        themes: list[dict[str, Any]] = []
-        status = "empty"
-    else:
-        conn = connect_db(vault_dir)
-        themes = collect_theme_movements(conn)
-        conn.close()
-        status = "ok"
-
-    counts = summarize_movements(themes)
-    graduation = build_graduation_signal(themes)
-    payload = {
-        "status": status,
-        "vault_dir": str(vault_dir),
-        "generated": now_iso,
-        "dormant_days_threshold": DORMANT_DAYS_THRESHOLD,
-        "counts": counts,
-        "themes": themes,
-        "graduation_signal": graduation,
-    }
+    payload = Vault(vault_dir).arc()
+    themes = payload["themes"]
+    graduation = payload["graduation_signal"]
 
     if as_json:
         output = json.dumps(payload, indent=2)
@@ -854,123 +1040,20 @@ def cmd_arc(args: argparse.Namespace) -> int:
 def cmd_forget(args: argparse.Namespace) -> int:
     """T3 Mitigation: Delete matching records, rewrite Markdown, and execute PRAGMA secure_delete=ON + VACUUM."""
     vault_dir = resolve_vault_dir(explicit_dir=args.dir, prefer_local=getattr(args, "local", False))
-    if not vault_dir.exists() or not (vault_dir / "index.db").exists():
-        print(json.dumps({"status": "nothing_to_forget", "deleted_count": 0}, indent=2))
-        return 0
-
     passphrase = get_encryption_passphrase(require_encrypt=False)
-    conn = connect_db(vault_dir)
-    conn.execute("PRAGMA secure_delete = ON;")
-
-    ids_to_delete: list[int] = []
-    themes_to_scrub: list[str] = []
-
-    if args.id is not None:
-        rows = conn.execute("SELECT id, theme FROM signals WHERE id = ?", (args.id,)).fetchall()
-    elif args.theme:
-        like_pat = f"%{args.theme.strip()}%"
-        rows = conn.execute(
-            "SELECT id, theme FROM signals WHERE theme LIKE ? OR summary LIKE ?",
-            (like_pat, like_pat),
-        ).fetchall()
-    elif args.session:
-        rows = conn.execute(
-            "SELECT id, theme FROM signals WHERE session_date = ?",
-            (args.session.strip(),),
-        ).fetchall()
-    else:
-        conn.close()
-        raise ValueError("Must specify at least one of --id, --theme, or --session for forget.")
-
-    for r in rows:
-        ids_to_delete.append(int(r["id"]))
-        themes_to_scrub.append(str(r["theme"]))
-
-    for sig_id in ids_to_delete:
-        conn.execute("DELETE FROM signals WHERE id = ?", (sig_id,))
-        conn.execute("DELETE FROM signals_fts WHERE rowid = ?", (sig_id,))
-
-    conn.commit()
-    # Checkpoint WAL and truncate before VACUUM to ensure no leftover pages
-    try:
-        conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
-    except Exception:
-        pass
-    conn.isolation_level = None
-    conn.execute("VACUUM;")
-    conn.isolation_level = ""
-
-    sessions_dir = vault_dir / "sessions"
-    if sessions_dir.exists():
-        if args.session:
-            target_session = sessions_dir / f"{args.session.strip()}.md"
-            if target_session.exists():
-                target_session.write_bytes(b"\x00" * target_session.stat().st_size)
-                target_session.unlink()
-        for md_file in sessions_dir.glob("*.md"):
-            # Decrypt (pass-through when unencrypted) so matching entries are
-            # actually removed from encrypted session files too.
-            content = decrypt_text_if_configured(
-                md_file.read_text(encoding="utf-8", errors="ignore"), passphrase
-            )
-            lines = content.splitlines()
-            kept = [
-                ln
-                for ln in lines
-                if not any(f"[#{sid}]" in ln for sid in ids_to_delete)
-                and not (args.theme and args.theme.lower() in ln.lower())
-            ]
-            md_file.write_text(encrypt_text_if_configured("\n".join(kept) + "\n", passphrase), encoding="utf-8")
-            enforce_permissions(md_file, is_dir=False)
-
-    rebuild_markdown_files(vault_dir, conn, passphrase=passphrase)
-    conn.close()
-
-    print(
-        json.dumps(
-            {
-                "status": "forgotten",
-                "deleted_count": len(ids_to_delete),
-                "deleted_ids": ids_to_delete,
-                "vacuumed": True,
-            },
-            indent=2,
-        )
+    result = Vault(vault_dir, passphrase=passphrase).forget(
+        signal_id=args.id,
+        theme=args.theme,
+        session=args.session,
     )
+    print(json.dumps(result, indent=2))
     return 0
 
 
 def cmd_purge(args: argparse.Namespace) -> int:
-    if not (args.all and args.confirm):
-        raise ValueError("Purge requires both --all and --confirm flags.")
-
-    import gc
-    gc.collect()
-
-    def _on_rm_error(func: Any, path: str, exc_info: Any) -> None:
-        try:
-            os.chmod(path, stat.S_IWRITE)
-            func(path)
-        except Exception:
-            pass
-
     vault_dir = resolve_vault_dir(explicit_dir=args.dir, prefer_local=getattr(args, "local", False))
-    if vault_dir.exists():
-        for file_path in vault_dir.rglob("*"):
-            if file_path.is_file():
-                try:
-                    os.chmod(file_path, stat.S_IWRITE)
-                    size = file_path.stat().st_size
-                    if size > 0:
-                        file_path.write_bytes(b"\x00" * min(size, 65536))
-                except Exception:
-                    pass
-        if sys.version_info >= (3, 12):
-            shutil.rmtree(vault_dir, onexc=_on_rm_error)
-        else:  # `onexc` exists only from Python 3.12; 3.9 to 3.11 take the same handler as `onerror`
-            shutil.rmtree(vault_dir, onerror=_on_rm_error)
-
-    print(json.dumps({"status": "purged", "vault_dir": str(vault_dir)}, indent=2))
+    result = Vault(vault_dir).purge(confirm_all=bool(args.all and args.confirm))
+    print(json.dumps(result, indent=2))
     return 0
 
 
@@ -1489,11 +1572,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_log.add_argument(
         "--layer",
         required=True,
-        choices=["signal", "theme", "pattern", "dream"],
+        choices=list(ALLOWED_LAYERS),
         help="Memory layer classification",
     )
     p_log.add_argument("--summary", required=True, help="Structural summary (max 500 chars; no raw transcripts)")
     p_log.add_argument("--session-date", default=None, help="YYYY-MM-DD (defaults to today)")
+    p_log.add_argument("--idempotency-key", default=None, help="Optional idempotency key for safe write retries")
     p_log.add_argument("--ephemeral", action="store_true", default=argparse.SUPPRESS, help="Off-the-record mode: skip all disk writes")
 
     p_search = sub.add_parser("search", help="Search longitudinal signals via SQLite FTS5")
