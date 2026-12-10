@@ -993,3 +993,150 @@ def test_declarative_vault_contract_and_golden_fixtures(tmp_path):
                 cnt = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()[0]
                 assert cnt == expected_cnt, f"{seq['name']} {table_name} count {cnt} != {expected_cnt}"
             conn.close()
+
+
+def _create_v1_vault(vault_dir: pathlib.Path, user_version: int = 0) -> None:
+    """Create an authentic v1 SQLite vault (no signal_events, 4-layer CHECK, user_version < 2)."""
+    vault_dir.mkdir(parents=True, exist_ok=True)
+    (vault_dir / "sessions").mkdir(parents=True, exist_ok=True)
+    db_path = vault_dir / "index.db"
+    conn = sm.sqlite3.connect(str(db_path))
+    conn.execute(
+        """
+        CREATE TABLE signals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            theme TEXT NOT NULL,
+            layer TEXT NOT NULL CHECK(layer IN ('signal', 'theme', 'pattern', 'dream')),
+            summary TEXT NOT NULL,
+            recurrence_count INTEGER NOT NULL DEFAULT 1,
+            session_date TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        """
+    )
+    conn.execute(
+        """
+        CREATE VIRTUAL TABLE signals_fts USING fts5(
+            theme,
+            layer,
+            summary,
+            session_date
+        );
+        """
+    )
+    conn.execute(
+        "INSERT INTO signals(id, theme, layer, summary, recurrence_count, session_date, updated_at) "
+        "VALUES (1, 'v1 boundary', 'pattern', 'Existing v1 pattern.', 3, '2026-01-01', '2026-01-01T00:00:00+00:00')"
+    )
+    conn.execute(
+        "INSERT INTO signals_fts(rowid, theme, layer, summary, session_date) "
+        "VALUES (1, 'v1 boundary', 'pattern', 'Existing v1 pattern.', '2026-01-01')"
+    )
+    conn.execute(f"PRAGMA user_version = {user_version};")
+    conn.commit()
+    conn.close()
+
+
+def test_migrate_schema_v1_to_v2_backup_and_idempotency(tmp_path, capsys):
+    v = tmp_path / "v1-vault"
+    _create_v1_vault(v, user_version=0)
+
+    # First run: upgrades v1 -> v2, creates timestamped 0600 .bak
+    rc = sm.main(["--dir", str(v), "migrate-schema"])
+    assert rc == 0
+    res = json.loads(capsys.readouterr().out)
+    assert res["status"] == "migrated"
+    assert res["migrated"] is True
+    assert res["from_version"] == 0
+    assert res["to_version"] == 2
+    assert res["signals_preserved"] == 1
+
+    bak_files = list(v.glob("index.db.*.bak"))
+    assert len(bak_files) == 1
+    bak_mode = stat.S_IMODE(bak_files[0].stat().st_mode)
+    assert bak_mode == 0o600
+
+    # Verify v2 schema, preserved signal, graduation layer, and signal_events
+    conn = sm.connect_db(v)
+    assert conn.execute("PRAGMA user_version;").fetchone()[0] == 2
+    row = conn.execute("SELECT id, theme, layer, summary, recurrence_count FROM signals WHERE id = 1").fetchone()
+    assert dict(row) == {
+        "id": 1,
+        "theme": "v1 boundary",
+        "layer": "pattern",
+        "summary": "Existing v1 pattern.",
+        "recurrence_count": 3,
+    }
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert "signal_events" in tables
+    conn.close()
+
+    # Now graduation layer write succeeds
+    grad = sm.Vault(v).log_signal(
+        theme="graduated arc",
+        layer="graduation",
+        summary="Autonomy milestone reached.",
+        session_date="2026-01-20",
+        idempotency_key="post-mig-1",
+    )
+    assert grad["status"] == "logged"
+    assert grad["layer"] == "graduation"
+
+    # Second run: idempotent no-op, no extra .bak created
+    rc2 = sm.main(["--dir", str(v), "migrate-schema"])
+    assert rc2 == 0
+    res2 = json.loads(capsys.readouterr().out)
+    assert res2["status"] == "already_v2"
+    assert res2["migrated"] is False
+    assert len(list(v.glob("index.db.*.bak"))) == 1
+
+
+def test_cli_v1_vault_allows_readonly_with_flag_and_blocks_writes(tmp_path, capsys):
+    v = tmp_path / "v1-gated"
+    _create_v1_vault(v, user_version=1)
+
+    # Read-only commands succeed with migration_required: True and do NOT mutate schema
+    for argv in (
+        ["--dir", str(v), "status"],
+        ["--dir", str(v), "search", "--query", "boundary"],
+        ["--dir", str(v), "review", "--json"],
+        ["--dir", str(v), "arc", "--json"],
+    ):
+        assert sm.main(argv) == 0
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["status"] == "ok"
+        assert payload["migration_required"] is True
+
+    # Confirm index.db is still v1 (user_version == 1, no signal_events)
+    raw_conn = sm.sqlite3.connect(str(v / "index.db"))
+    assert raw_conn.execute("PRAGMA user_version;").fetchone()[0] == 1
+    tables = {r[0] for r in raw_conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert "signal_events" not in tables
+    raw_conn.close()
+
+    # Write commands fail cleanly with actionable message pointing to migrate-schema
+    for write_argv in (
+        [
+            "--dir",
+            str(v),
+            "--allow-synced",
+            "log-signal",
+            "--theme",
+            "new theme",
+            "--layer",
+            "signal",
+            "--summary",
+            "Should be blocked.",
+        ],
+        ["--dir", str(v), "forget", "--id", "1"],
+        ["--dir", str(v), "--allow-synced", "init"],
+    ):
+        rc = sm.main(write_argv)
+        assert rc == 1
+        err = json.loads(capsys.readouterr().out)
+        assert err["status"] == "error"
+        assert err["error"] == "migration_required"
+        assert err["migration_required"] is True
+        assert "migrate-schema" in err["message"]
+
+

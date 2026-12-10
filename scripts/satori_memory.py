@@ -316,6 +316,12 @@ def connect_db(vault_dir: pathlib.Path) -> sqlite3.Connection:
         conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='signals'").fetchone()
         is None
     )
+    if not is_fresh_db:
+        user_version = int(conn.execute("PRAGMA user_version;").fetchone()[0])
+        if user_version < SCHEMA_VERSION:
+            # Leave v1 schema untouched on open; writes are gated until migrate-schema runs.
+            enforce_permissions(db_path, is_dir=False)
+            return conn
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS signals (
@@ -430,7 +436,137 @@ class Vault:
     def connect(self) -> sqlite3.Connection:
         return connect_db(self.vault_dir)
 
+    def schema_version(self) -> int | None:
+        """Return PRAGMA user_version if index.db has a signals table, else None."""
+        db_path = self.vault_dir / "index.db"
+        if not db_path.exists():
+            return None
+        conn = sqlite3.connect(str(db_path))
+        try:
+            has_signals = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='signals'"
+            ).fetchone()
+            if has_signals is None:
+                return None
+            return int(conn.execute("PRAGMA user_version;").fetchone()[0])
+        finally:
+            conn.close()
+
+    def migration_required(self) -> bool:
+        ver = self.schema_version()
+        return ver is not None and ver < SCHEMA_VERSION
+
+    def _migration_required_error(self) -> dict[str, Any]:
+        ver = self.schema_version()
+        return {
+            "status": "error",
+            "error": "migration_required",
+            "migration_required": True,
+            "schema_version": ver,
+            "vault_dir": str(self.vault_dir),
+            "message": (
+                f"Vault at {self.vault_dir} uses schema v1 (user_version={ver}). "
+                "Run `migrate-schema` to create a .bak backup and upgrade to v2 before writing."
+            ),
+        }
+
+    def migrate_schema(self) -> dict[str, Any]:
+        """Atomically upgrade a v1 vault to v2 after creating a timestamped 0600 .bak copy."""
+        if not self.exists():
+            return {
+                "status": "uninitialized",
+                "vault_dir": str(self.vault_dir),
+                "migrated": False,
+            }
+
+        db_path = self.vault_dir / "index.db"
+        ver = self.schema_version()
+        if ver is not None and ver >= SCHEMA_VERSION:
+            return {
+                "status": "already_v2",
+                "vault_dir": str(self.vault_dir),
+                "schema_version": ver,
+                "migrated": False,
+                "backup_path": None,
+            }
+
+        from_version = 0 if ver is None else ver
+        stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        backup_path = self.vault_dir / f"index.db.{stamp}.bak"
+        shutil.copy2(db_path, backup_path)
+        enforce_permissions(backup_path, is_dir=False)
+
+        conn = sqlite3.connect(str(db_path))
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA secure_delete = ON;")
+        conn.execute("PRAGMA foreign_keys = ON;")
+        try:
+            conn.execute("BEGIN IMMEDIATE;")
+            conn.execute(
+                """
+                CREATE TABLE signals_v2 (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    theme TEXT NOT NULL,
+                    layer TEXT NOT NULL CHECK(layer IN ('signal', 'theme', 'pattern', 'dream', 'graduation')),
+                    summary TEXT NOT NULL,
+                    recurrence_count INTEGER NOT NULL DEFAULT 1,
+                    session_date TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO signals_v2 (id, theme, layer, summary, recurrence_count, session_date, updated_at)
+                SELECT id, theme, layer, summary, recurrence_count, session_date, updated_at FROM signals;
+                """
+            )
+            signals_preserved = int(conn.execute("SELECT COUNT(*) FROM signals_v2").fetchone()[0])
+            conn.execute("DROP TABLE signals;")
+            conn.execute("ALTER TABLE signals_v2 RENAME TO signals;")
+            conn.execute(
+                """
+                CREATE VIRTUAL TABLE IF NOT EXISTS signals_fts USING fts5(
+                    theme,
+                    layer,
+                    summary,
+                    session_date
+                );
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS signal_events (
+                    idempotency_key TEXT PRIMARY KEY,
+                    signal_id INTEGER NOT NULL REFERENCES signals(id) ON DELETE CASCADE,
+                    created_at TEXT NOT NULL
+                );
+                """
+            )
+            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        enforce_permissions(db_path, is_dir=False)
+
+        return {
+            "status": "migrated",
+            "vault_dir": str(self.vault_dir),
+            "from_version": from_version,
+            "to_version": SCHEMA_VERSION,
+            "schema_version": SCHEMA_VERSION,
+            "migrated": True,
+            "backup_path": str(backup_path),
+            "signals_preserved": signals_preserved,
+        }
+
     def init(self, allow_synced: bool = False) -> dict[str, Any]:
+        if self.migration_required():
+            return self._migration_required_error()
+
         if is_cloud_synced_path(self.vault_dir) and not allow_synced:
             return {
                 "status": "error",
@@ -513,6 +649,8 @@ class Vault:
             init_res = self.init(allow_synced=allow_synced)
             if init_res.get("status") == "error":
                 return init_res
+        elif self.migration_required():
+            return self._migration_required_error()
 
         conn = self.connect()
         if idem_key is not None:
@@ -626,6 +764,7 @@ class Vault:
         if not self.exists():
             return {"status": "uninitialized", "vault_dir": str(self.vault_dir), "signals": [], "dream_watch": []}
 
+        mig_req = self.migration_required()
         conn = self.connect()
         active_rows = conn.execute(
             "SELECT id, theme, layer, summary, recurrence_count, session_date FROM signals "
@@ -637,7 +776,7 @@ class Vault:
         ).fetchall()
         conn.close()
 
-        return {
+        payload: dict[str, Any] = {
             "status": "ok",
             "vault_dir": str(self.vault_dir),
             "signals": [dict(r) for r in active_rows],
@@ -649,11 +788,15 @@ class Vault:
                 for r in dream_rows
             ],
         }
+        if mig_req:
+            payload["migration_required"] = True
+        return payload
 
     def search(self, query: str, limit: int = 5) -> dict[str, Any]:
         if not self.exists():
             return {"status": "empty", "results": []}
 
+        mig_req = self.migration_required()
         conn = self.connect()
         q = query.strip()
         try:
@@ -681,7 +824,10 @@ class Vault:
                 (like_q, like_q, limit),
             ).fetchall()
         conn.close()
-        return {"status": "ok", "query": q, "results": [dict(r) for r in rows]}
+        payload: dict[str, Any] = {"status": "ok", "query": q, "results": [dict(r) for r in rows]}
+        if mig_req:
+            payload["migration_required"] = True
+        return payload
 
     def review(self, limit: int = 10) -> dict[str, Any]:
         now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
@@ -696,6 +842,7 @@ class Vault:
                 "dream_watch": [],
             }
 
+        mig_req = self.migration_required()
         conn = self.connect()
         totals = conn.execute(
             "SELECT COUNT(*) AS c, COUNT(DISTINCT session_date) AS s FROM signals"
@@ -716,7 +863,7 @@ class Vault:
         dream_watch = [
             {**dict(r), "action_hint": _dream_action_hint(int(r["recurrence_count"]))} for r in dream_rows
         ]
-        return {
+        payload: dict[str, Any] = {
             "status": "ok",
             "vault_dir": str(self.vault_dir),
             "generated": now_iso,
@@ -725,13 +872,18 @@ class Vault:
             "active": active,
             "dream_watch": dream_watch,
         }
+        if mig_req:
+            payload["migration_required"] = True
+        return payload
 
     def arc(self) -> dict[str, Any]:
         now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+        mig_req = False
         if not self.exists():
             themes: list[dict[str, Any]] = []
             status = "empty"
         else:
+            mig_req = self.migration_required()
             conn = self.connect()
             themes = collect_theme_movements(conn)
             conn.close()
@@ -739,7 +891,7 @@ class Vault:
 
         counts = summarize_movements(themes)
         graduation = build_graduation_signal(themes)
-        return {
+        payload: dict[str, Any] = {
             "status": status,
             "vault_dir": str(self.vault_dir),
             "generated": now_iso,
@@ -748,6 +900,9 @@ class Vault:
             "themes": themes,
             "graduation_signal": graduation,
         }
+        if mig_req:
+            payload["migration_required"] = True
+        return payload
 
     def forget(
         self,
@@ -759,6 +914,8 @@ class Vault:
             raise ValueError("Must specify at least one of --id, --theme, or --session for forget.")
         if not self.exists():
             return {"status": "nothing_to_forget", "deleted_count": 0}
+        if self.migration_required():
+            return self._migration_required_error()
 
         conn = self.connect()
         conn.execute("PRAGMA secure_delete = ON;")
@@ -1047,14 +1204,14 @@ def cmd_forget(args: argparse.Namespace) -> int:
         session=args.session,
     )
     print(json.dumps(result, indent=2))
-    return 0
+    return 1 if result.get("status") == "error" else 0
 
 
 def cmd_purge(args: argparse.Namespace) -> int:
     vault_dir = resolve_vault_dir(explicit_dir=args.dir, prefer_local=getattr(args, "local", False))
     result = Vault(vault_dir).purge(confirm_all=bool(args.all and args.confirm))
     print(json.dumps(result, indent=2))
-    return 0
+    return 1 if result.get("status") == "error" else 0
 
 
 def cmd_export_note(args: argparse.Namespace) -> int:
@@ -1220,6 +1377,9 @@ def cmd_import_note(args: argparse.Namespace) -> int:
             return 1
 
     vault_dir = resolve_vault_dir(explicit_dir=args.dir, prefer_local=getattr(args, "local", False))
+    if Vault(vault_dir).migration_required():
+        print(json.dumps(Vault(vault_dir)._migration_required_error(), indent=2))
+        return 1
     if not vault_dir.exists():
         init_ns = argparse.Namespace(
             dir=str(vault_dir),
@@ -1265,6 +1425,13 @@ def cmd_import_note(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_migrate_schema(args: argparse.Namespace) -> int:
+    vault_dir = resolve_vault_dir(explicit_dir=args.dir, prefer_local=getattr(args, "local", False))
+    result = Vault(vault_dir).migrate_schema()
+    print(json.dumps(result, indent=2))
+    return 1 if result.get("status") == "error" else 0
+
+
 def cmd_migrate(args: argparse.Namespace) -> int:
     """Migrate legacy local vault (./.satori/memory/index.db) to ~/.satori/memory/index.db."""
     source_dir = pathlib.Path(args.source or (pathlib.Path.cwd() / ".satori" / "memory")).resolve()
@@ -1273,6 +1440,10 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     if not source_dir.exists() or not (source_dir / "index.db").exists():
         print(json.dumps({"status": "no_source_found", "source": str(source_dir)}))
         return 0
+
+    if Vault(target_dir).migration_required():
+        print(json.dumps(Vault(target_dir)._migration_required_error(), indent=2))
+        return 1
 
     init_ns = argparse.Namespace(
         dir=str(target_dir),
@@ -1325,7 +1496,7 @@ def cmd_migrate(args: argparse.Namespace) -> int:
         "skipped_duplicates": skipped_dups,
     }
     print(json.dumps(result, indent=2))
-    return 0
+    return 1 if result.get("status") == "error" else 0
 
 
 def cmd_export_capsule(args: argparse.Namespace) -> int:
@@ -1637,6 +1808,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_migrate.add_argument("--target", default=None)
     p_migrate.add_argument("--allow-synced", action="store_true", default=argparse.SUPPRESS)
 
+    p_mig_schema = sub.add_parser(
+        "migrate-schema",
+        help="Upgrade a v1 vault schema to v2 with a timestamped 0600 .bak backup",
+    )
+    p_mig_schema.add_argument("--dir", default=argparse.SUPPRESS)
+    p_mig_schema.add_argument("--local", action="store_true", default=argparse.SUPPRESS)
+
     p_export_cap = sub.add_parser("export-capsule", help="Legacy export capsule for web chat UIs")
     p_export_cap.add_argument("--dir", default=argparse.SUPPRESS)
     p_export_cap.add_argument("--local", action="store_true", default=argparse.SUPPRESS)
@@ -1674,6 +1852,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_import_note(args)
     if args.command == "migrate":
         return cmd_migrate(args)
+    if args.command == "migrate-schema":
+        return cmd_migrate_schema(args)
     if args.command == "export-capsule":
         return cmd_export_capsule(args)
 
