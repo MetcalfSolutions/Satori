@@ -806,3 +806,190 @@ def test_cli_status_search_forget_arc_chain(tmp_path, capsys):
     assert sm.main(["--dir", str(v), "purge", "--all", "--confirm"]) == 0
     capsys.readouterr()
     assert not v.exists()
+
+
+# ---------------------------------------------------------------------------
+# Vault v2 Schema, Vault class separation, Idempotency & Declarative Parity
+# ---------------------------------------------------------------------------
+
+
+def _load_contract() -> dict:
+    root = pathlib.Path(__file__).resolve().parents[1]
+    return json.loads((root / "contracts" / "vault-contract.json").read_text(encoding="utf-8"))
+
+
+def _load_golden() -> dict:
+    root = pathlib.Path(__file__).resolve().parents[1]
+    return json.loads((root / "tests" / "fixtures" / "vault-golden.json").read_text(encoding="utf-8"))
+
+
+def test_vault_class_exists_and_separates_storage_from_cli(tmp_path):
+    v = tmp_path / "pure-vault"
+    vault_obj = sm.Vault(v)
+    init_res = vault_obj.init(allow_synced=True)
+    assert init_res["status"] == "initialized"
+    assert (v / "index.db").exists()
+
+    logged = vault_obj.log_signal(
+        theme="pure class seam",
+        layer="signal",
+        summary="Logged via pure Vault class without CLI stdout.",
+        session_date="2026-01-10",
+        idempotency_key="pure-1",
+    )
+    assert logged["status"] == "logged"
+    assert logged["replay"] == "safe"
+    assert logged["deduplicated"] is False
+
+    status = vault_obj.status()
+    assert status["status"] == "ok"
+    assert len(status["signals"]) == 1
+
+
+def test_schema_v2_user_version_graduation_layer_and_signal_events(tmp_path):
+    v = tmp_path / "v2-vault"
+    vault_obj = sm.Vault(v)
+    vault_obj.init(allow_synced=True)
+
+    conn = sm.connect_db(v)
+    user_version = conn.execute("PRAGMA user_version;").fetchone()[0]
+    assert user_version == 2
+
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert {"signals", "signals_fts", "signal_events"} <= tables
+
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(signal_events);").fetchall()]
+    assert cols == ["idempotency_key", "signal_id", "created_at"]
+
+    fk_rows = conn.execute("PRAGMA foreign_key_list(signal_events);").fetchall()
+    assert any(r["table"] == "signals" and r["on_delete"].upper() == "CASCADE" for r in fk_rows)
+    conn.close()
+
+    grad = vault_obj.log_signal(
+        theme="outgrowing the container",
+        layer="graduation",
+        summary="Steady footing named.",
+        session_date="2026-01-15",
+        idempotency_key="grad-key-1",
+    )
+    assert grad["status"] == "logged"
+    assert grad["layer"] == "graduation"
+    assert grad["replay"] == "safe"
+
+
+def test_cli_log_signal_idempotency_and_cascade_forget(tmp_path, capsys):
+    v = tmp_path / "cli-idem"
+    assert sm.main(["--dir", str(v), "--allow-synced", "init"]) == 0
+    capsys.readouterr()
+
+    assert (
+        sm.main(
+            [
+                "--dir",
+                str(v),
+                "--allow-synced",
+                "log-signal",
+                "--theme",
+                "retry theme",
+                "--layer",
+                "signal",
+                "--summary",
+                "First write.",
+                "--session-date",
+                "2026-01-10",
+                "--idempotency-key",
+                "cli-key-1",
+            ]
+        )
+        == 0
+    )
+    first = json.loads(capsys.readouterr().out)
+    assert first["recurrence_count"] == 1
+    assert first["replay"] == "safe"
+    assert first["deduplicated"] is False
+
+    assert (
+        sm.main(
+            [
+                "--dir",
+                str(v),
+                "--allow-synced",
+                "log-signal",
+                "--theme",
+                "retry theme",
+                "--layer",
+                "signal",
+                "--summary",
+                "First write.",
+                "--session-date",
+                "2026-01-10",
+                "--idempotency-key",
+                "cli-key-1",
+            ]
+        )
+        == 0
+    )
+    second = json.loads(capsys.readouterr().out)
+    assert second["id"] == first["id"]
+    assert second["recurrence_count"] == 1
+    assert second["replay"] == "safe"
+    assert second["deduplicated"] is True
+
+    assert sm.main(["--dir", str(v), "forget", "--id", str(first["id"])]) == 0
+    forget_res = json.loads(capsys.readouterr().out)
+    assert forget_res["deleted_count"] == 1
+
+    conn = sm.connect_db(v)
+    assert conn.execute("SELECT COUNT(*) FROM signal_events").fetchone()[0] == 0
+    conn.close()
+
+
+def test_declarative_vault_contract_and_golden_fixtures(tmp_path):
+    contract = _load_contract()
+    golden = _load_golden()
+
+    assert sm.MAX_SUMMARY_CHARS == contract["constants"]["max_summary_chars"]
+    assert sm.MAX_NOTE_CHARS == contract["constants"]["max_note_chars"]
+    assert sm.DORMANT_DAYS_THRESHOLD == contract["constants"]["dormant_days_threshold"]
+    assert sm.REVIEW_SUMMARY_PREVIEW_CHARS == contract["constants"]["review_summary_preview_chars"]
+    assert tuple(contract["constants"]["allowed_layers"]) == sm.ALLOWED_LAYERS
+
+    for case in golden["movement_cases"]:
+        actual = sm.classify_theme_movement(
+            case["layer"], case["recurrence_count"], case["days_since_last_seen"]
+        )
+        assert actual == case["expected"], f"movement mismatch for {case}"
+
+    for sc in golden["sanitization_cases"]:
+        cleaned = sm.sanitize_structural_summary(sc["input"])
+        for token in sc["expected_contains"]:
+            assert token in cleaned
+
+    for seq in golden["log_signal_sequences"]:
+        v = tmp_path / f"golden-{seq['name']}"
+        vault_obj = sm.Vault(v)
+        vault_obj.init(allow_synced=True)
+
+        conn = sm.connect_db(v)
+        assert conn.execute("PRAGMA user_version;").fetchone()[0] == golden["schema_assertions"]["user_version"]
+        conn.close()
+
+        last_id = None
+        for step in seq["steps"]:
+            if step["action"] == "log_signal":
+                res = vault_obj.log_signal(**step["args"])
+                last_id = res["id"]
+            elif step["action"] == "forget_last":
+                assert last_id is not None
+                res = vault_obj.forget(signal_id=last_id)
+            else:
+                raise AssertionError(f"Unknown golden action: {step['action']}")
+
+            for k, expected_val in step["expect"].items():
+                assert res[k] == expected_val, f"{seq['name']} step {step}: {k}={res.get(k)!r} != {expected_val!r}"
+
+            conn = sm.connect_db(v)
+            for table_name, expected_cnt in step["expect_counts"].items():
+                cnt = conn.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()[0]
+                assert cnt == expected_cnt, f"{seq['name']} {table_name} count {cnt} != {expected_cnt}"
+            conn.close()

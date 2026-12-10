@@ -1,0 +1,172 @@
+{
+  "schema_assertions": {
+    "user_version": 2,
+    "required_tables": [
+      "signals",
+      "signals_fts",
+      "signal_events"
+    ],
+    "signal_events_columns": [
+      "idempotency_key",
+      "signal_id",
+      "created_at"
+    ],
+    "accepted_layers": [
+      "signal",
+      "theme",
+      "pattern",
+      "dream",
+      "graduation"
+    ]
+  },
+  "movement_cases": [
+    { "layer": "signal", "recurrence_count": 1, "days_since_last_seen": 0, "expected": "shifting" },
+    { "layer": "theme", "recurrence_count": 2, "days_since_last_seen": 5, "expected": "shifting" },
+    { "layer": "pattern", "recurrence_count": 3, "days_since_last_seen": 1, "expected": "stabilized" },
+    { "layer": "dream", "recurrence_count": 1, "days_since_last_seen": 2, "expected": "emerging" },
+    { "layer": "dream", "recurrence_count": 2, "days_since_last_seen": 2, "expected": "shifting" },
+    { "layer": "dream", "recurrence_count": 3, "days_since_last_seen": 2, "expected": "stabilized" },
+    { "layer": "graduation", "recurrence_count": 1, "days_since_last_seen": 0, "expected": "shifting" },
+    { "layer": "pattern", "recurrence_count": 5, "days_since_last_seen": 60, "expected": "dormant" },
+    { "layer": "dream", "recurrence_count": 1, "days_since_last_seen": 61, "expected": "dormant" }
+  ],
+  "log_signal_sequences": [
+    {
+      "name": "promotion_idempotency_and_cascade_delete",
+      "steps": [
+        {
+          "action": "log_signal",
+          "args": {
+            "theme": "perfectionism as armor",
+            "layer": "signal",
+            "summary": "First observation.",
+            "session_date": "2026-01-10",
+            "idempotency_key": "golden-key-1"
+          },
+          "expect": {
+            "status": "logged",
+            "layer": "signal",
+            "recurrence_count": 1,
+            "replay": "safe",
+            "deduplicated": false
+          },
+          "expect_counts": { "signals": 1, "signal_events": 1 }
+        },
+        {
+          "action": "log_signal",
+          "args": {
+            "theme": "perfectionism as armor",
+            "layer": "signal",
+            "summary": "First observation.",
+            "session_date": "2026-01-10",
+            "idempotency_key": "golden-key-1"
+          },
+          "expect": {
+            "status": "logged",
+            "layer": "signal",
+            "recurrence_count": 1,
+            "replay": "safe",
+            "deduplicated": true
+          },
+          "expect_counts": { "signals": 1, "signal_events": 1 }
+        },
+        {
+          "action": "log_signal",
+          "args": {
+            "theme": "perfectionism as armor",
+            "layer": "signal",
+            "summary": "Second observation.",
+            "session_date": "2026-01-11",
+            "idempotency_key": "golden-key-2"
+          },
+          "expect": {
+            "status": "logged",
+            "layer": "theme",
+            "recurrence_count": 2,
+            "replay": "safe",
+            "deduplicated": false
+          },
+          "expect_counts": { "signals": 1, "signal_events": 2 }
+        },
+        {
+          "action": "log_signal",
+          "args": {
+            "theme": "perfectionism as armor",
+            "layer": "signal",
+            "summary": "Third observation.",
+            "session_date": "2026-01-12",
+            "idempotency_key": "golden-key-3"
+          },
+          "expect": {
+            "status": "logged",
+            "layer": "pattern",
+            "recurrence_count": 3,
+            "replay": "safe",
+            "deduplicated": false
+          },
+          "expect_counts": { "signals": 1, "signal_events": 3 }
+        },
+        {
+          "action": "forget_last",
+          "expect": {
+            "status": "forgotten",
+            "deleted_count": 1,
+            "vacuumed": true
+          },
+          "expect_counts": { "signals": 0, "signal_events": 0 }
+        }
+      ]
+    },
+    {
+      "name": "graduation_layer_and_idempotency",
+      "steps": [
+        {
+          "action": "log_signal",
+          "args": {
+            "theme": "needing this space less",
+            "layer": "graduation",
+            "summary": "Recognized steady footing.",
+            "session_date": "2026-01-15",
+            "idempotency_key": "golden-grad-1"
+          },
+          "expect": {
+            "status": "logged",
+            "layer": "graduation",
+            "recurrence_count": 1,
+            "replay": "safe",
+            "deduplicated": false
+          },
+          "expect_counts": { "signals": 1, "signal_events": 1 }
+        },
+        {
+          "action": "log_signal",
+          "args": {
+            "theme": "needing this space less",
+            "layer": "graduation",
+            "summary": "Recognized steady footing.",
+            "session_date": "2026-01-15",
+            "idempotency_key": "golden-grad-1"
+          },
+          "expect": {
+            "status": "logged",
+            "layer": "graduation",
+            "recurrence_count": 1,
+            "replay": "safe",
+            "deduplicated": true
+          },
+          "expect_counts": { "signals": 1, "signal_events": 1 }
+        }
+      ]
+    }
+  ],
+  "sanitization_cases": [
+    {
+      "input": "Email test@example.com and phone 555-123-4567",
+      "expected_contains": ["[REDACTED_EMAIL]", "[REDACTED_PHONE]"]
+    },
+    {
+      "input": "SSN 123-45-6789",
+      "expected_contains": ["[REDACTED_ID]"]
+    }
+  ]
+}
