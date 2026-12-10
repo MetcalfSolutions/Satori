@@ -322,7 +322,10 @@ def sanitize_structural_summary(summary: str) -> str:
     if len(cleaned) > MAX_SUMMARY_CHARS:
         raise ValueError(
             f"Summary length ({len(cleaned)} chars) exceeds the {MAX_SUMMARY_CHARS}-character "
-            "structural abstraction limit (PRIVACY.md T4). Summarize the structural pattern instead of storing raw text."
+            "structural abstraction limit (PRIVACY.md T4). "
+            f"Submitted {len(cleaned)} characters; must be <= {MAX_SUMMARY_CHARS}. "
+            "Write a concise 1-2 sentence structural summary (about 200-350 characters) "
+            "instead of storing raw text."
         )
     cleaned = EMAIL_RE.sub("[REDACTED_EMAIL]", cleaned)
     cleaned = PHONE_RE.sub("[REDACTED_PHONE]", cleaned)
@@ -876,8 +879,17 @@ class Vault:
                 """,
                 (like_q, like_q, limit),
             ).fetchall()
+        results = [dict(r) for r in rows]
+        payload: dict[str, Any] = {"status": "ok", "query": q, "results": results}
+        if not results:
+            total_signals = int(conn.execute("SELECT COUNT(*) AS c FROM signals").fetchone()["c"])
+            if total_signals > 0:
+                payload["total_signals"] = total_signals
+                payload["hint"] = (
+                    f"0 matches for query; vault has {total_signals} active signals — "
+                    "summaries redact proper names, call vault_status or search by structural theme/role"
+                )
         conn.close()
-        payload: dict[str, Any] = {"status": "ok", "query": q, "results": [dict(r) for r in rows]}
         if mig_req:
             payload["migration_required"] = True
         return payload
@@ -1791,7 +1803,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_status.add_argument("--local", action="store_true", default=argparse.SUPPRESS)
     p_status.add_argument("--output", default=None, help="Optional file path to write status JSON")
 
-    p_log = sub.add_parser("log-signal", help="Record a structural pattern or Dream-Layer signal (<=500 chars)")
+    p_log = sub.add_parser(
+        "log-signal",
+        help="Record a structural pattern or Dream-Layer signal (<=500 chars)",
+        description=(
+            "Record a structural pattern. Write a concise 1-2 sentence structural summary "
+            "(about 200-350 characters, strictly <= 500). Replace third-party proper names "
+            "with relationship roles (sibling, colleague, partner, workplace). "
+            "Never confirm a save unless log-signal succeeded in this turn."
+        ),
+    )
     p_log.add_argument("--dir", default=argparse.SUPPRESS)
     p_log.add_argument("--local", action="store_true", default=argparse.SUPPRESS)
     p_log.add_argument("--allow-synced", action="store_true", default=argparse.SUPPRESS)
@@ -1806,15 +1827,37 @@ def build_parser() -> argparse.ArgumentParser:
         choices=list(ALLOWED_LAYERS),
         help="Memory layer classification",
     )
-    p_log.add_argument("--summary", required=True, help="Structural summary (max 500 chars; no raw transcripts)")
+    p_log.add_argument(
+        "--summary",
+        required=True,
+        help=(
+            "Concise 1-2 sentence structural summary (about 200-350 characters, strictly <= 500). "
+            "Replace third-party proper names with relationship roles. No raw transcripts."
+        ),
+    )
     p_log.add_argument("--session-date", default=None, help="YYYY-MM-DD (defaults to today)")
     p_log.add_argument("--idempotency-key", default=None, help="Optional idempotency key for safe write retries")
     p_log.add_argument("--ephemeral", action="store_true", default=argparse.SUPPRESS, help="Off-the-record mode: skip all disk writes")
 
-    p_search = sub.add_parser("search", help="Search longitudinal signals via SQLite FTS5")
+    p_search = sub.add_parser(
+        "search",
+        help="Search longitudinal signals via SQLite FTS5",
+        description=(
+            "Search by structural theme or relationship role. T4 redacts proper names, so a name "
+            "query can miss. A miss on a non-empty vault returns total_signals and points you to "
+            "status or vault_status. An empty vault stays a clean empty result."
+        ),
+    )
     p_search.add_argument("--dir", default=argparse.SUPPRESS)
     p_search.add_argument("--local", action="store_true", default=argparse.SUPPRESS)
-    p_search.add_argument("--query", required=True, help="Search query string")
+    p_search.add_argument(
+        "--query",
+        required=True,
+        help=(
+            "Structural theme or relationship role. T4 redacts proper names. "
+            "A miss on a non-empty vault returns total_signals; call status or vault_status."
+        ),
+    )
     p_search.add_argument("--limit", type=int, default=5)
     p_search.add_argument("--output", default=None)
 

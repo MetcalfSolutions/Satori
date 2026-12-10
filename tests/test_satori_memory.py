@@ -197,6 +197,49 @@ def test_log_signal_rejects_oversize_summary(vault, capsys):
         sm.cmd_log_signal(ns(vault, theme="Too long", layer="signal", summary="x" * (sm.MAX_SUMMARY_CHARS + 5), session_date=None, ephemeral=False))
 
 
+def test_memory_instructions_require_concise_summaries_role_redaction_and_no_phantom_save(capsys):
+    """Issue #67: the CLI schema and memory instructions state the three guardrails."""
+    instructions = (
+        pathlib.Path(__file__).resolve().parents[1] / "references" / "memory-system.md"
+    ).read_text(encoding="utf-8")
+    for phrase in (
+        "1-2 sentence",
+        "200-350",
+        "relationship roles",
+        "proper names",
+        "Never confirm a save",
+        "succeeded in this turn",
+        "total_signals",
+        "vault_status",
+    ):
+        assert phrase in instructions, phrase
+
+    with pytest.raises(SystemExit) as log_exit:
+        sm.main(["log-signal", "--help"])
+    assert log_exit.value.code == 0
+    log_help = " ".join(capsys.readouterr().out.split())
+    for phrase in ("1-2 sentence", "200-350", "relationship roles", "Never confirm a save", "succeeded in this turn"):
+        assert phrase in log_help, phrase
+
+    with pytest.raises(SystemExit) as search_exit:
+        sm.main(["search", "--help"])
+    assert search_exit.value.code == 0
+    search_help = " ".join(capsys.readouterr().out.split())
+    for phrase in ("proper names", "relationship role", "total_signals", "vault_status"):
+        assert phrase in search_help, phrase
+
+
+def test_oversize_summary_error_names_submitted_length_against_500():
+    """562 characters submitted; the error must name 562 and the 500 cap."""
+    with pytest.raises(ValueError) as exc:
+        sm.sanitize_structural_summary("w" * 562)
+    message = str(exc.value)
+    assert "562" in message
+    assert "500" in message
+    assert "1-2 sentence" in message
+    assert "200-350" in message
+
+
 def test_pii_redaction_emails_phones_ssns():
     scrubbed = sm.sanitize_structural_summary(
         "Contact jane.doe@example.com, (415) 555-0199, 415-555-0199, or 123-45-6789 today."
@@ -277,6 +320,56 @@ def test_search_empty_vault(tmp_path, capsys):
     sm.cmd_search(ns(tmp_path / "missing", query="anything", limit=5, output=None))
     out = json.loads(capsys.readouterr().out)
     assert out == {"status": "empty", "results": []}
+
+
+def test_search_miss_on_populated_vault_reports_total_signals_and_theme_role_hint(vault, capsys):
+    """A name query misses because T4 never stored the name; the miss must say so."""
+    log_signal(
+        vault,
+        capsys,
+        theme="Sibling distance",
+        layer="signal",
+        summary="Keeps a careful distance from a sibling.",
+    )
+    log_signal(
+        vault,
+        capsys,
+        theme="Workplace strain",
+        layer="theme",
+        summary="Carries strain at the workplace without naming it.",
+    )
+    sm.cmd_search(ns(vault, query="Alice", limit=5, output=None))
+    out = json.loads(capsys.readouterr().out)
+    assert out["status"] == "ok"
+    assert out["results"] == []
+    assert out["total_signals"] == 2
+    assert out["hint"] == (
+        "0 matches for query; vault has 2 active signals — summaries redact proper names, "
+        "call vault_status or search by structural theme/role"
+    )
+
+
+def test_search_miss_on_empty_initialized_vault_stays_clean(vault, capsys):
+    sm.cmd_search(ns(vault, query="Alice", limit=5, output=None))
+    out = json.loads(capsys.readouterr().out)
+    assert out["results"] == []
+    assert "total_signals" not in out
+    assert "hint" not in out
+
+
+def test_search_hit_omits_empty_search_hint(vault, capsys):
+    log_signal(
+        vault,
+        capsys,
+        theme="Sibling distance",
+        layer="signal",
+        summary="Keeps a careful distance from a sibling.",
+    )
+    sm.cmd_search(ns(vault, query="sibling", limit=5, output=None))
+    out = json.loads(capsys.readouterr().out)
+    assert len(out["results"]) == 1
+    assert "total_signals" not in out
+    assert "hint" not in out
 
 
 # ---------------------------------------------------------------------------
