@@ -887,7 +887,7 @@ def build_parser() -> argparse.ArgumentParser:
     both present -> explicit CLI error.
     """
     parser = argparse.ArgumentParser(
-        description="Satori v6.7.1 Multi-Suite Evaluation & Anti-Gaming Harness. "
+        description="Satori v6.8.0 Multi-Suite Evaluation & Anti-Gaming Harness. "
                     "Live Satori evals against a pluggable backend (pi, openai, anthropic, gemini, mock). "
                     "Non-destructive.",
     )

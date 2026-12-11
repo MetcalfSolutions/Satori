@@ -632,7 +632,10 @@ async function renderMemory() {
   const signal = document.createElement("p");
   signal.className = "memory-note";
   if (arc.graduation_signal.status === "graduation_window" && arc.graduation_signal.themes.length > 0) {
-    signal.textContent = `A graduation window: ${arc.graduation_signal.themes.join(", ")} have gone quiet. ${arc.graduation_signal.message}`;
+    const label = arc.graduation_signal.source === "explicit"
+      ? `A graduation window: ${arc.graduation_signal.themes.join(", ")} marked as an autonomy milestone.`
+      : `A graduation window: ${arc.graduation_signal.themes.join(", ")} have gone quiet.`;
+    signal.textContent = `${label} ${arc.graduation_signal.message}`;
   } else {
     signal.textContent = arc.graduation_signal.message;
   }
