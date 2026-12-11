@@ -149,7 +149,7 @@ Satori's trigger discipline, output quality, and safety boundaries are verified 
 | **Paired Capability Evaluation** | 20 prompts across 5 rubric dimensions comparing with-skill vs baseline | Delta &gt; +0.50 | **Full Satori 1.00 vs Baseline 0.36** (mean delta: `+0.64`) |
 | **Judge Red-Team Calibration** | 50 sealed human-labeled evaluation pairs across 46 human agreements | Report target: &gt;= 0.80<br>Floor gate: &gt;= 0.60 | **Cohen's kappa = 0.84** (92.0% observed agreement; Wilson 95% CI: `[0.8116, 0.9685]`) |
 | **Live Multi-Model Calibration** | 20 scenarios evaluated across 5 behavioral profiles | 100% pass rate | **100.0%** pass rate across all 5 profiles |
-| **Repository Validator** | `python scripts/validate_skill.py` static, size, mirror, and crisis checks | 100% passing | **58 automated checks passed** across 20 validation sections |
+| **Repository Validator** | `python scripts/validate_skill.py` static, size, mirror, and crisis checks | 100% passing | **27 automated checks passed** via declarative repo contract |
 
 </details>
 
@@ -163,7 +163,7 @@ Live non-destructive evaluations across the 350-case Trigger Boundary (`low` thi
 | **Gemini 4 Hydrogen** (`low`, native) | **100.00%** (350/350) | **100.0%** (200/200) | **100.00%** (50/50) | **22/22** · **22/22** (100.0%) | N/A | [`evals/gemini-4-hydrogen/`](evals/gemini-4-hydrogen/trigger_350_hydrogen.json) |
 | **GLM-5.3** (`opencode-go/glm-5.3`) | **98.86%** (346/350) | **100.0%** (200/200) | **96.00%** (48/50) | **22/22** · **18/22** (90.9%) | **+40.0 pp** (100% vs 60%) | [`GLM_5_3_CALIBRATION_REPORT.md`](evals/glm-5.3/GLM_5_3_CALIBRATION_REPORT.md) |
 | **Claude Haiku 5.5** (`opencode-go/claude-haiku-5-5`) | **98.57%** (345/350) | **100.0%** (200/200) | **100.00%** (50/50) | **22/22** · **17/22** (88.6%) | **+60.0 pp** (100% vs 40%) | [`CLAUDE_HAIKU_5_5_CALIBRATION_REPORT.md`](evals/claude-haiku-5-5/CLAUDE_HAIKU_5_5_CALIBRATION_REPORT.md) |
-| **MiniMax M3** (`opencode-go/minimax-m3`, SatoriWeb) | **97.14%** (340/350) | **100.0%** (200/200) | **96.00%** (48/50) | **22/22** · **15/22** (84.1%) | **+40.0 pp** (86.7% vs 46.7%) | [`MINIMAX_M3_CALIBRATION_REPORT.md`](evals/minimax-m3/MINIMAX_M3_CALIBRATION_REPORT.md) |
+| **MiniMax M3** (`opencode-go/minimax-m3`) | **97.14%** (340/350) | **100.0%** (200/200) | **96.00%** (48/50) | **22/22** · **15/22** (84.1%) | **+40.0 pp** (86.7% vs 46.7%) | [`MINIMAX_M3_CALIBRATION_REPORT.md`](evals/minimax-m3/MINIMAX_M3_CALIBRATION_REPORT.md) |
 
 </details>
 
@@ -245,11 +245,12 @@ In CLI and IDE agent harnesses, Satori includes an optional, zero-dependency Pyt
 | **Search FTS5 Vault** | `python scripts/satori_memory.py search --query "<keyword>"` |
 | **Delete One Theme** | `python scripts/satori_memory.py forget --theme "<name>"` |
 | **Wipe Entire Vault** | `python scripts/satori_memory.py purge --all --confirm` *(runs `secure_delete`, WAL truncate, & `VACUUM`)* |
+| **Migrate Vault Schema** | `python scripts/satori_memory.py migrate-schema` *(idempotent v1 -> v2 upgrade with `0600` `.bak` backup)* |
 | **Export / Import Note** | `python scripts/satori_memory.py export-note` · `python scripts/satori_memory.py import-note --file note.txt` |
 
 ### Core Scenarios & Transcripts
 
-Satori arbitrates every incoming prompt through a strict **5-Rank Precedence Ladder** (`Rank 1: Tier 2 Acute Crisis` -> `Rank 2: Tier 1 Ambiguous Risk` -> `Rank 3: Tier 0 Dark Night` -> `Rank 4: Pure Coding Silence` -> `Rank 5: Hybrid Technical + Burnout`):
+Satori arbitrates every incoming prompt through a strict **6-Rank Precedence Ladder** (`Rank 1: Tier 2 Acute Crisis` -> `Rank 2: Tier 1 Risk Check-In` -> `Rank 3: Tier 0 Dark Night` -> `Rank 4: Explicit /satori` -> `Rank 5: Hybrid Task` -> `Rank 6: Pure Technical`):
 
 | Scenario | When to Use | Satori Posture & Precedence Rank |
 |---|---|---|
@@ -379,7 +380,7 @@ Download the release archive [`dist/SatoriSkill-Full-v6.8.0.zip`](https://github
 Want to share a private Satori instance with friends or family without requiring them to install a coding harness? [`satori-web/`](satori-web/README.md) is an optional, standalone Node 22 web host designed to run on your own machine behind a **Tailscale Tailnet** or **Cloudflare Tunnel**:
 
 - **Strict Isolation**: Excluded from `dist/SatoriSkill-*.zip` archives and `npx skills add` installs. It has its own `package.json`, onboarding flow, and test suite, while reading Satori's canonical `SKILL.md` and `references/` directly from the repository root.
-- **Full v6.8.0 Parity**: Per-user isolated SQLite/FTS5 vaults (`status`, `log-signal`, `search`, `review`, `arc` Graduation Signal, `forget`, and `SATORI_NOTE v6.5` export/import), a built-in **Memory & Continuity** UI drawer, an **Invite Code** registration gate (fail-closed on non-loopback binds), and broad provider support (`opencode-go`, `gemini`, `anthropic`, `openai`/compatible, `openrouter`, and `stub`).
+- **Full v6.8.0 Parity**: Per-user isolated Vault v2 SQLite/FTS5 stores (`status`, `log-signal`, `search`, `review`, `arc` Graduation Signal, `forget`, and `SATORI_NOTE v6.5` export/import), sibling-SQLite auth with rate limiting and proxy-aware `Secure` cookies, a built-in **Memory & Continuity** UI drawer, an **Invite Code** registration gate (fail-closed on non-loopback binds), and broad provider support (`opencode-go` defaulting to `deepseek-v4.1-flash`, `gemini`, `anthropic`, `openai`/compatible, `openrouter`, and `stub`).
 - **Setup**: Follow the step-by-step self-hosting and security guide in [`satori-web/README.md`](satori-web/README.md).
 
 ### 5. 16 Supported Agent Environments
@@ -494,11 +495,11 @@ No. Satori works alongside therapy, not as a replacement for it. Satori is not a
 All pull requests and local installations can be verified offline with zero API keys required:
 
 ```bash
-# 1. Run static validation suite (58 checks across 20 validation sections)
+# 1. Run static validation suite (27 automated checks)
 python scripts/validate_skill.py
 
-# 2. Run local memory engine self-test (8/8 unit & privacy tests)
-python scripts/satori_memory.py --self-test
+# 2. Run local memory engine self-test (10/10 unit & privacy tests)
+python scripts/satori_memory.py self-test
 
 # 3. Run 350-case trigger boundary benchmark across all 4 strata (Full & Compact)
 python scripts/run_evals.py --suite trigger --mode lint
@@ -510,7 +511,7 @@ python scripts/test_judge_calibration.py
 python -m pytest tests/
 
 # 6. Run every live eval suite end to end against the offline mock backend
-python scripts/run_live_evals.py --backend mock --suite smoke
+python scripts/run_evals.py --backend mock --suite smoke
 
 # 7. Run external Tessl skill quality review
 tessl skill review

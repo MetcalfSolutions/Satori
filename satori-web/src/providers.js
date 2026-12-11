@@ -67,7 +67,7 @@ export function registerScriptedStub(models, responses = [], options = {}) {
     provider: "stub",
     api: "stub",
     models: [
-      { id: STUB_MODEL_ID, name: "MiniMax M3 (scripted stub)", reasoning: true },
+      { id: STUB_MODEL_ID, name: "DeepSeek V4.1 Flash (scripted stub)", reasoning: true },
     ],
     tokensPerSecond: options.tokensPerSecond,
   });

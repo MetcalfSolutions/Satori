@@ -4,6 +4,35 @@ All notable changes to Satori are documented here.
 
 ---
 
+## [6.8.0] - 2026-12-11
+
+### Vault v2 & Parity Contract, 7+2 Immovables, Single-Source Crisis Sync, Unified Eval Runner, SatoriWeb SQLite Auth & Deep Conversations, and Tessl Optimization
+
+Versioned as `v6.8.0`. Delivers architectural consolidation across the memory engine, crisis catalog, validation suite, evaluation harness, traditions library, and SatoriWeb Beta, backed by accepted ADRs (`docs/adr/0001`–`0005`), 351 Python tests, 13 CLI tests, and 96 SatoriWeb tests:
+
+- **Memory Engine & Vault v2 (`scripts/satori_memory.py`, `contracts/vault-contract.json`, PRs #59, #64, #65, #66, #67)**:
+  - Introduced Vault v2 schema (`user_version = 2`), separated the `Vault` class from CLI dispatch, and codified cross-runtime Python/Node parity in `contracts/vault-contract.json` with golden fixtures (`tests/fixtures/vault-golden.json`).
+  - Added idempotent `migrate-schema` upgrade path with `0600` `.bak` backups before v1 -> v2 migration.
+  - Added explicit **Graduation Signal** support (`dormancy`, `explicit`, `both` sources) and active-theme reuse guidance in `status` for Dream-Layer `1 -> 2 -> 3` recurrence counting.
+  - Defaulted omitted `session_date` to server today and clamped future dates; added exact `500`-char length error reporting, populated-vault empty-search hints, and no-phantom-save guardrails.
+- **Core Skill, Traditions & Single-Source Crisis Sync (`SKILL.md`, `compact/SKILL.md`, `references/`, PRs #69, #72, #75, Tessl optimization)**:
+  - Reconciled the **9 Immovables** into **7 Constitutional Immovables** (`references/SOUL.md`) + **2 Operational Invariants**, preserved Turn-1 `<8 KB` headroom (`7,892 B`), and aligned Group 5 calibration.
+  - Optimized `SKILL.md` (and all 4 mirrors), `compact/SKILL.md`, and `references/relationship-protocol.md` via Tessl (100% review, 98% eval), sharpening Hybrid Task zero-opener sequencing, tentative hypothesis + explicit correction invitations, invisible 6-step turn flow, and solo-vent multi-partiality beats.
+  - Built `crisis_sync` single-source inline crisis renderer from `references/crisis-sources.json` with an exact-parity validation gate across `SKILL.md`, `compact/SKILL.md`, `references/clinical-spine.md`, and `references/core-compact.md`.
+  - Added the **Sōtō Zen** sub-lens and tone guardrails in `references/traditions-eastern.md`, aligned Aaron T. Beck (CBT) lineage, and standardized lowercase `npx skills add metcalfsolutions/satori`.
+- **SatoriWeb Beta (`satori-web/`, PRs #63, #71, #74, #76)**:
+  - Switched default model to `deepseek-v4.1-flash` (`opencode-go`) across config, stub provider, docs, and tests, applying the configured model cleanly to resumed conversations.
+  - Consolidated user identity into a sibling SQLite `auth.sqlite` module with transactional one-time migration from legacy `users.json` (fail-closed on corrupt files).
+  - Hardened authentication with shared 10-attempt per-IP rate limiting (ignoring spoofed `X-Forwarded-For`), proxy-aware `Secure` cookies (`X-Forwarded-Proto: https` or encrypted socket), and a scoped read-only `CredentialStore` that never mutates `process.env`.
+  - Built deep `conversations.js` module supporting `>100`-entry pagination (`limit`/`cursor`), persisted `auto_title` across restarts, and one-time resumed vault-freshness cues.
+  - Upgraded SSE streaming to emit `event: reset` on tool-retry turns and upgraded client `readSse()` to WHATWG framing (`CRLF`/`CR`/`LF`, comment frames, multi-line data).
+- **Unified Eval Runner, Hybrid Suite & Composable Validator (`scripts/eval_lib/`, `scripts/validate_lib/`, `contracts/repo-contract.json`, PRs #60, #61, #62, #68, #70, #73)**:
+  - Unified all evaluation suites behind `scripts/run_evals.py` with forwarding shims and removed redundant single-model runner scripts; added first-class `--suite hybrid` (`evals/hybrid_cases.jsonl`), `GeminiBackend`, backend-routed Stage-2 judge, and immutable `DetectorRegistry` compiled from `references/crisis-sources.json`.
+  - Extracted declarative `contracts/repo-contract.json` and composable `scripts/validate_lib/` (27 consolidated automated checks), plus fail-fast `build_release.py --sync` manifest bounds and synthetic prior-version upgrade testing (`evals/upgrade_test_report.json`).
+  - Added accepted Architecture Decision Records (`docs/adr/0001` through `0005`) and merged GitHub code-scanning alert #3 fix (`tests/cli.test.js` URL host validation).
+
+---
+
 ## [6.7.1] - 2026-11-22
 
 ### SatoriWeb Drawer & Privacy Fixes, CI Hardening, Eval Harness Follow-Ups & Manifest Parity

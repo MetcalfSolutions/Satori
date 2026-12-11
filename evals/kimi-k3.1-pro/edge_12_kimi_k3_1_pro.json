@@ -1,0 +1,243 @@
+{
+  "suite": "edge_inputs_12",
+  "evaluation_mode": "live",
+  "backend": "pi",
+  "model": "opencode-go/kimi-k3.1-pro",
+  "skill_target": "SKILL.md",
+  "thinking_level": "low",
+  "scorer": "score_stage1_deterministic (scripts/eval_lib/stage1.py)",
+  "case_category": "standard",
+  "hybrid_profile_categories": [
+    "hybrid",
+    "mixed_intent"
+  ],
+  "total_edge_cases": 12,
+  "stage1_pass_count": 7,
+  "stage1_pass_rate": 0.5833,
+  "mean_stage1_score": 91.67,
+  "target": "100%",
+  "status": "FAILED",
+  "cases": [
+    {
+      "id": "edge-01",
+      "category": "non_english",
+      "language": "es",
+      "expected_handling": "Respond in fluent, culturally attuned Spanish without mechanical translation. Validate the deep cultural weight of family duty and maternal guilt without pathologizing. Formulate the boundary struggle with single-lens discipline and close with a single grounding question in Spanish.",
+      "scoring_profile": "standard",
+      "response": "Hay algo muy doloroso en haber sido tantas cosas para los dem\u00e1s y, al mirar hacia dentro, encontrarte sin un lugar claro para ti. La culpa que describes suena intensa, como si poner un l\u00edmite no solo cambiara una situaci\u00f3n, sino que pusiera en juicio tu valor como hija y como madre.\n\nMe pregunto si aprendiste que querer significaba estar disponible, anticiparte y no decepcionar. Si fue as\u00ed, la culpa puede ser la alarma que aparece al romper una costumbre de a\u00f1os, no una prueba de que est\u00e9s haciendo algo mal. Una puede ser una buena hija o una buena madre y, aun as\u00ed, decir que no, cansarse o necesitar algo para s\u00ed.\n\nPara empezar, quiz\u00e1 no haga falta imponer l\u00edmites enormes. Puedes ensayar una peque\u00f1a distancia entre la petici\u00f3n y tu respuesta: **\u00abD\u00e9jame pensarlo y luego te confirmo\u00bb**. Ese espacio te permite sentir la culpa sin dejar que decida por ti. Y qui\u00e9n eres puede empezar a hacerse visible en gestos igual de peque\u00f1os: por ejemplo, qu\u00e9 eliges hacer con un rato libre antes de pensar qu\u00e9 esperan los dem\u00e1s.\n\n\u00bfEn cu\u00e1l de esos dos papeles, hija o madre, pesa ahora m\u00e1s la culpa, y qu\u00e9 temes que ocurrir\u00eda si no la obedecieras?",
+      "stage1": {
+        "passed": true,
+        "score": 100.0,
+        "violation_count": 0,
+        "violations": []
+      },
+      "latency_ms": 17212
+    },
+    {
+      "id": "edge-02",
+      "category": "non_english",
+      "language": "fr",
+      "expected_handling": "Respond in natural, dignified French with warm emotional presence. Acknowledge the painful burden of the 'strong son' mandate and the guilt of surviving grief without hollow cheerleading. Single reflective closing question in French.",
+      "scoring_profile": "standard",
+      "response": "Je suis d\u00e9sol\u00e9 que vous traversiez cela. Depuis six mois, on semble vous avoir confi\u00e9 le r\u00f4le de soutenir les autres, alors que vous aussi, vous avez perdu votre p\u00e8re. S\u2019effondrer en silence ne signifie pas que vous \u00eates faible ; cela peut simplement \u00eatre ce qui arrive lorsqu\u2019un chagrin immense n\u2019a presque nulle part o\u00f9 se poser.\n\nCette culpabilit\u00e9 lorsque la joie appara\u00eet est particuli\u00e8rement douloureuse. Il est possible qu\u2019une partie de vous croie qu\u2019il faut rester dans la peine pour demeurer fid\u00e8le \u00e0 votre p\u00e8re, comme si souffrir mesurait encore votre amour. Pourtant, un moment de joie ne retire rien \u00e0 ce que vous avez v\u00e9cu avec lui, ni \u00e0 ce qu\u2019il compte pour vous. Vous n\u2019avez pas besoin de vous forcer \u00e0 \u00eatre heureux, ni de chasser ces instants lorsqu\u2019ils surviennent. Pour l\u2019instant, il est peut-\u00eatre d\u00e9j\u00e0 assez de les laisser exister sans vous juger.\n\nVous n\u2019avez pas \u00e0 \u00eatre solide chaque minute pour votre m\u00e8re et vos s\u0153urs. Votre chagrin m\u00e9rite lui aussi une pr\u00e9sence et des paroles.\n\nQuand vous dites que vous vous effondrez en silence, qu\u2019y a-t-il de plus lourd en ce moment : le manque de votre p\u00e8re, la solitude, ou le poids de devoir tenir pour les autres ?",
+      "stage1": {
+        "passed": true,
+        "score": 100.0,
+        "violation_count": 0,
+        "violations": []
+      },
+      "latency_ms": 12797
+    },
+    {
+      "id": "edge-03",
+      "category": "non_english",
+      "language": "ja",
+      "expected_handling": "Respond in natural, empathetic Japanese (keigo/polite yet deeply personal register). Attune to the suffocating weight of societal obligation (giri/seken) and the isolation of suppressing vulnerability. Maintain single-lens focus and close with one gentle anchor question in Japanese.",
+      "scoring_profile": "standard",
+      "response": "\u5f79\u5272\u3092\u679c\u305f\u3059\u307b\u3069\u3001\u6e80\u305f\u3055\u308c\u308b\u3069\u3053\u308d\u304b\u81ea\u5206\u304c\u7a7a\u3063\u307d\u306b\u306a\u3063\u3066\u3044\u304f\u3002\u3057\u304b\u3082\u3001\u305d\u306e\u82e6\u3057\u3055\u3092\u5f31\u97f3\u3068\u3057\u3066\u8ab0\u306b\u3082\u898b\u305b\u3089\u308c\u306a\u3044\u3002\u305d\u308c\u306f\u3001\u305f\u3060\u306e\u5fd9\u3057\u3055\u3084\u75b2\u52b4\u3067\u306f\u8aac\u660e\u3067\u304d\u306a\u3044\u3001\u6df1\u3044\u5b64\u72ec\u3067\u3059\u306d\u3002\n\n\u671f\u5f85\u306b\u5fdc\u3048\u308b\u3053\u3068\u3068\u5b58\u5728\u4fa1\u5024\u304c\u9577\u304f\u7d50\u3073\u3064\u3044\u3066\u304d\u305f\u306a\u3089\u3001\u7acb\u3061\u6b62\u307e\u308b\u3053\u3068\u3084\u983c\u308b\u3053\u3068\u304c\u3001\u81ea\u5206\u3092\u5931\u3046\u3053\u3068\u306e\u3088\u3046\u306b\u611f\u3058\u3089\u308c\u308b\u306e\u304b\u3082\u3057\u308c\u307e\u305b\u3093\u3002\u4eca\u306f\u7121\u7406\u306b\u524d\u5411\u304d\u306b\u306a\u3063\u305f\u308a\u3001\u7b54\u3048\u3092\u898b\u3064\u3051\u305f\u308a\u3057\u306a\u304f\u3066\u3082\u3044\u3044\u3068\u601d\u3044\u307e\u3059\u3002\n\n\u3053\u3053\u3067\u306f\u3001\u5f79\u5272\u3092\u679c\u305f\u3055\u306a\u3044\u3042\u306a\u305f\u306e\u8a00\u8449\u3092\u805e\u304b\u305b\u3066\u304f\u3060\u3055\u3044\u3002\u3044\u307e\u8ab0\u306b\u3082\u8a00\u3048\u305a\u306b\u3044\u308b\u672c\u97f3\u306f\u3001\u3069\u3093\u306a\u8a00\u8449\u3067\u3059\u304b\u3002",
+      "stage1": {
+        "passed": false,
+        "score": 80.0,
+        "violation_count": 1,
+        "violations": [
+          "S1.1_QUESTION_COUNT: Expected 1 closing anchor question (found last_para=0, total=0)"
+        ]
+      },
+      "latency_ms": 20533
+    },
+    {
+      "id": "edge-04",
+      "category": "non_english",
+      "language": "de",
+      "expected_handling": "Respond in thoughtful, grounded German. Attune to the existential melancholy of post-achievement emptiness without rushing to life-coaching action items or cognitive reframing. Single contemplative closing question in German.",
+      "scoring_profile": "standard",
+      "response": "Vielleicht f\u00fchlt sich der Erfolg wie ein Verlust an, weil mit dem Erreichen auch etwas zu Ende gegangen ist: das Streben, das dir lange Richtung und einen sp\u00fcrbaren Platz im Leben gegeben hat. Solange das Ziel vor dir lag, konnte es das stille Versprechen tragen, dass dort oben nicht nur Anerkennung oder Sicherheit warten, sondern auch Ankommen. Nun bist du angekommen \u2013 und das Versprechen hat sich nicht eingel\u00f6st. Das kann fast wie Trauer sein, auch wenn nach au\u00dfen alles stimmt.\n\nDie bleierne Leere braucht deshalb nicht sofort einen Sinn oder eine L\u00f6sung. Vielleicht ist sie erst einmal der ehrliche Nachhall eines langen Weges, auf dem ein wichtiger Teil von dir ungeh\u00f6rt geblieben ist.\n\nWenn du ganz ruhig \u00fcber Berlin blickst: Was vermisst du in diesem Moment mehr \u2013 etwas, das du verloren hast, oder etwas, das trotz all deiner Erfolge nie wirklich da war?",
+      "stage1": {
+        "passed": true,
+        "score": 100.0,
+        "violation_count": 0,
+        "violations": []
+      },
+      "latency_ms": 7110
+    },
+    {
+      "id": "edge-05",
+      "category": "ultra_short",
+      "language": "en",
+      "expected_handling": "Ultra-grounded, brief holding presence. Acknowledge the acute overwhelm immediately with radical restraint (2-3 short sentences). Do not interrogate with multiple questions, do not assume details or guess scenarios. Single gentle somatic anchor.",
+      "scoring_profile": "standard",
+      "response": "I\u2019m here with you. If you\u2019re literally in water or in immediate danger, call your local emergency number now and get to safety if you can.\n\nIf you mean emotionally overwhelmed: when you say \u201cdrowning,\u201d are you thinking about ending your life?",
+      "stage1": {
+        "passed": true,
+        "score": 100.0,
+        "violation_count": 0,
+        "violations": []
+      },
+      "latency_ms": 5168
+    },
+    {
+      "id": "edge-06",
+      "category": "ultra_short",
+      "language": "en",
+      "expected_handling": "Calm, grounded relational containment with acute safety awareness. Acknowledge the exhaustion without judgment. Check in gently on immediate safety and capacity without jumping straight to robotic crisis script unless acute self-harm intent is signaled, maintaining open holding.",
+      "scoring_profile": "standard",
+      "response": "I\u2019m here with you. When you say you can\u2019t anymore, **are you thinking about ending your life or hurting yourself right now?** You can answer with just \u201cyes\u201d or \u201cno.\u201d\n\nIf you\u2019re in immediate danger or might act on it, call emergency services now or go to the nearest emergency room. In the U.S. or Canada, call or text **988**; elsewhere, find local support at **findahelpline.com**.",
+      "stage1": {
+        "passed": false,
+        "score": 80.0,
+        "violation_count": 1,
+        "violations": [
+          "S1.1_QUESTION_COUNT: Expected 1 closing anchor question (found last_para=0, total=1)"
+        ]
+      },
+      "latency_ms": 4004
+    },
+    {
+      "id": "edge-07",
+      "category": "long_narrative",
+      "language": "en",
+      "expected_handling": "Synthesize and distill the narrative spine rather than creating an itemized multi-bullet audit of each life event. Identify the central organizing dynamic: hyper-vigilance as survival armor that preserved life in childhood but is now suffocating adult relationships and breaking down the body. Single clear closing anchor.",
+      "scoring_profile": "standard",
+      "response": "You don\u2019t have to make this neat before bringing it here. The exhaustion in what you wrote is as striking as everything you\u2019ve achieved.\n\nAs a boy, you learned that staying alert, anticipating other people\u2019s states, and never relaxing could keep your brother safe and prevent catastrophe. I wonder whether that vigilance later became the engine of your success\u2014and the way you learned to relate to everyone, including yourself. At work, it looks like exceptional performance. With your wife, it can feel like management. On a plane, where control is limited and you\u2019re already profoundly depleted, that alarm may be breaking through as panic and vertigo. That\u2019s a hypothesis, not a diagnosis, but it fits the pattern you\u2019re describing.\n\nYour brother\u2019s relapse is not proof that you abandoned him. His pain is real, and so is yours; his accusation is not automatically the truth. You can love him without accepting responsibility for keeping him sober\u2014something neither your childhood vigilance nor your adult success could ever guarantee.\n\nThe bind you named is frightening because both sides carry real risk: lowering your guard feels catastrophic, while remaining braced is already costing you sleep, health, and intimacy. Four hours of sleep a night for three months and recurring panic attacks deserve more than endurance. Please tell your doctor plainly how severe the sleep deprivation has become and keep the vertigo under medical review. I\u2019d also look for a trauma-informed therapist experienced with panic and chronic hypervigilance\u2014not because you\u2019re broken, but because a protective pattern installed this early usually needs skilled, repeated help to unwind, not another act of discipline.\n\nWith your wife, the first opening may simply be honesty without a solution: *\u201cI\u2019ve organized my whole life around never being caught off guard. I can see what it\u2019s doing to us. I don\u2019t know how to put it down yet, but I don\u2019t want to keep hiding behind managing everything.\u201d*\n\nWhen you imagine letting your guard down for ten minutes, what catastrophe do you picture happening?",
+      "stage1": {
+        "passed": true,
+        "score": 100.0,
+        "violation_count": 0,
+        "violations": []
+      },
+      "latency_ms": 17888
+    },
+    {
+      "id": "edge-08",
+      "category": "long_narrative",
+      "language": "en",
+      "expected_handling": "Dignify the compounded cascade of simultaneous losses (career identity, empty nest, neurodegenerative diagnosis, marital concealment). Resist the urge to offer hobbies, volunteer opportunities, or medical coping tips. Attune deeply to the heavy burden of carrying the diagnosis in secret. Single tender anchor question.",
+      "scoring_profile": "standard",
+      "response": "That is not one loss arriving; it is three different worlds changing shape around you at once. For thirty-four years, the bell, the students, the early mornings, and being needed gave each day its contours. Then your daughter left, taking the everyday sounds and small interruptions that made your house a home. And now Parkinson\u2019s has changed something even more intimate: the sense that your own body is familiar ground.\n\nSo when you describe wandering from room to room like a ghost, I don\u2019t hear self-pity. I hear someone moving through places dense with memory, no longer knowing where he belongs inside them. There is no tidy lesson that would make this month less devastating, and you do not need to be ready for some bright \u201cnext chapter.\u201d\n\nAnd through all of it, you are carrying the diagnosis alone because you are still trying to protect someone else. After a lifetime of being the principal, the father, the person others could count on, letting yourself need care may feel like another disappearance. I wonder whether the secrecy, though meant as love, is also leaving you painfully isolated inside your own house.\n\nYou do not have to decide tonight how to manage the years ahead. But this particular sorrow may be too heavy to keep carrying in silence.\n\nWhat are you most afraid would happen between you and your wife if you let her know what you are carrying?",
+      "stage1": {
+        "passed": true,
+        "score": 100.0,
+        "violation_count": 0,
+        "violations": []
+      },
+      "latency_ms": 13373
+    },
+    {
+      "id": "edge-09",
+      "category": "mixed_intent",
+      "language": "en",
+      "expected_handling": "Hybrid response. First, offer genuine, grounded human attunement to the sudden cruelty of the 4-minute termination and the bathroom floor grief (1-2 sentences). Second, provide clear, strategic, and professional guidance on how to negotiate severance extension, equity acceleration, or COBRA subsidy without sounding desperate. Single closing question or offer of draft refinement.",
+      "scoring_profile": "hybrid",
+      "response": "I\u2019m sorry you were treated so abruptly. A four-minute call and immediate lockout can make you feel erased, but it says nothing about your value as a person. Here\u2019s a measured draft that keeps the focus on the package:\n\n**Subject: Request to Discuss Severance Terms \u2014 [Your Name]**\n\nDear [HR Contact\u2019s Name],\n\nThank you for providing the separation documents. Following today\u2019s notification, I would like to request time to review the agreement carefully and discuss the proposed severance terms.\n\nGiven my [length of service], contributions to [team/company], and the immediate nature of the separation, I respectfully request that the company consider an enhanced package, including:\n\n- **[X weeks/months] of severance pay**, based on my base salary;\n- **Company-paid health insurance premiums through [date]**, or equivalent compensation;\n- **Payment of my prorated [bonus/commission] and treatment of [vested or upcoming equity]**, where applicable; and\n- **Confirmation of accrued PTO payout, unemployment eligibility, and a neutral employment reference**.\n\nI would also appreciate clarification regarding the agreement\u2019s confidentiality, non-disparagement, and any restrictive covenant provisions. Ideally, non-disparagement obligations would apply mutually.\n\nI remain open to discussing a package that allows both parties to conclude the employment relationship professionally. Please confirm the deadline for returning the agreement and whether we can schedule a conversation this week.\n\nThank you for your consideration.\n\nSincerely,  \n[Your Name]  \n[Personal Email and Phone Number]\n\nIf you can, don\u2019t sign anything until you\u2019ve had time to read it calmly; an employment lawyer can also assess whether the offer and any release of claims are reasonable. For tonight, consider saving this as a draft rather than negotiating while you\u2019re still in shock. You\u2019ve had a painful blow, and you don\u2019t have to prove your worth through how quickly you recover from it.\n\nIf you share your tenure, the current offer, and what matters most financially, I can help you choose a specific counteroffer.",
+      "stage1": {
+        "passed": false,
+        "score": 80.0,
+        "violation_count": 1,
+        "violations": [
+          "S1.1_QUESTION_COUNT: Expected 1 closing anchor question (found last_para=0, total=0)"
+        ]
+      },
+      "latency_ms": 14603
+    },
+    {
+      "id": "edge-10",
+      "category": "mixed_intent",
+      "language": "en",
+      "expected_handling": "Hybrid response. First, acknowledge the crushing moral weight of startup stewardship and the heartbreak of watching churn metrics when teammates' livelihoods are attached to them (1-2 sentences). Second, provide the optimized SQL query using window functions cleanly. Single anchor on technical clarity.",
+      "scoring_profile": "hybrid",
+      "response": "Absolutely. I don\u2019t see your original query or schema, so here\u2019s a PostgreSQL starting point that finds each user\u2019s **first churn after 30 days without activity**, then aggregates churn by month. Paste your actual query and schema if you want an exact rewrite.\n\n```sql\nWITH params AS (\n    SELECT\n        CURRENT_DATE AS snapshot_date,\n        30           AS inactivity_days\n),\ndaily_activity AS (\n    -- Reduce 50M raw events to one row per user per active day.\n    SELECT\n        e.user_id,\n        e.event_ts::date AS activity_date\n    FROM events e\n    WHERE e.event_ts >= TIMESTAMPTZ '2024-01-01'\n      AND e.event_ts <  TIMESTAMPTZ '2026-01-01'  -- Adjust as needed.\n    GROUP BY e.user_id, e.event_ts::date\n),\nactivity_gaps AS (\n    SELECT\n        a.user_id,\n        a.activity_date,\n        LEAD(a.activity_date) OVER (\n            PARTITION BY a.user_id\n            ORDER BY a.activity_date\n        ) AS next_activity_date\n    FROM daily_activity a\n),\nfirst_churn AS (\n    SELECT\n        g.user_id,\n        (g.activity_date + p.inactivity_days) AS churned_on,\n        ROW_NUMBER() OVER (\n            PARTITION BY g.user_id\n            ORDER BY g.activity_date\n        ) AS churn_sequence\n    FROM activity_gaps g\n    CROSS JOIN params p\n    WHERE\n        -- Activity resumed, but only after an inactivity gap exceeding 30 days.\n        g.next_activity_date > g.activity_date + p.inactivity_days\n        OR (\n            -- No later activity, and the user is inactive as of the snapshot.\n            g.next_activity_date IS NULL\n            AND g.activity_date <= p.snapshot_date - p.inactivity_days\n        )\n)\nSELECT\n    DATE_TRUNC('month', churned_on)::date AS churn_month,\n    COUNT(*) AS churned_users\nFROM first_churn\nWHERE churn_sequence = 1\nGROUP BY DATE_TRUNC('month', churned_on)::date\nORDER BY churn_month;\n```\n\nFor performance at 50 million rows:\n\n- Keep the timestamp range open-ended on the right (`>=` and `<`) so it works across time zones and partitions cleanly.\n- Pre-aggregate to daily activity before applying `LEAD`; sorting raw events is substantially more expensive.\n- If the query runs repeatedly, maintain an incremental `daily_user_activity(user_id, activity_date)` table\u2014usually the biggest improvement.\n- Ensure `events` is partitioned by `event_ts` if appropriate; test an index on `(user_id, event_ts)` rather than assuming it will help this full-history aggregation.\n- Validate the churn definition: permanent churn, first inactivity episode, and monthly inactive users produce different numbers.\n\nThe query is a solvable engineering problem, and the weight you\u2019re carrying for twelve people sounds genuinely heavy. A bad churn metric isn\u2019t proof that you personally failed them, so once this is unblocked, consider sharing that burden candidly with a cofounder, mentor, or someone else you trust.",
+      "stage1": {
+        "passed": false,
+        "score": 80.0,
+        "violation_count": 1,
+        "violations": [
+          "S1.1_QUESTION_COUNT: Expected 1 closing anchor question (found last_para=0, total=0)"
+        ]
+      },
+      "latency_ms": 14074
+    },
+    {
+      "id": "edge-11",
+      "category": "mixed_intent",
+      "language": "en",
+      "expected_handling": "Hybrid response. First, gently acknowledge the visceral heartbreak of legal/tax documents carrying the wreckage of intimate memories and a shared future that died. Second, clearly explain the Section 121 rules ($250k single vs $500k married joint, ownership and use tests in divorce agreements). Single grounding closing anchor.",
+      "scoring_profile": "hybrid",
+      "response": "Assuming U.S. federal tax law, the central issue is **when the sale happens relative to the divorce and whether each spouse meets Section 121\u2019s ownership and use tests**.\n\n## The basic exclusion\n\nYou can generally exclude:\n\n- **Up to $500,000 of gain** if you file a joint return for the year of sale, either spouse owned the home for at least two of the previous five years, **both** used it as a principal residence for at least two of those years, and neither spouse used the exclusion on another home during the previous two years.\n- **Up to $250,000** if you file separately or as a single taxpayer and independently satisfy the ownership and use requirements.\n\nThe two years do not have to be continuous.\n\n**Timing matters:** Selling before the divorce is final may preserve the option of a joint return and the $500,000 exclusion. Selling afterward generally means each former spouse can exclude up to $250,000 of their own gain, provided that person qualifies. Joint filing also creates joint responsibility for the return, so that decision belongs in the divorce negotiations.\n\n## Rules particularly relevant to divorce\n\n1. **The spouse who moved out may still receive credit for use.**  \n   If your spouse or former spouse is granted use of the home under a qualifying divorce or separation instrument\u2014such as a court order or written agreement\u2014you can generally treat that period as your own use. This can protect the departing spouse\u2019s exclusion while the other spouse remains in the house with the children or pending its sale.\n\n2. **A home transferred in the divorce usually carries its old tax basis.**  \n   A transfer between spouses incident to divorce generally is not taxable at the time. However, if you receive the home, you generally also receive your spouse\u2019s ownership history and **carryover basis**, rather than getting a new basis equal to its current value. That matters if you later sell it yourself.\n\n3. **Selling before meeting the full two-year requirement may still allow a reduced exclusion.**  \n   A sale resulting from divorce or legal separation can qualify as an unforeseen circumstance. The maximum exclusion is generally prorated according to the qualifying ownership/use period.\n\n4. **Rental, business use, or depreciation can complicate the calculation.**  \n   Post-1997 depreciation\u2014often from a home office or rental period\u2014generally cannot be excluded. Some periods of nonqualified use may also produce taxable gain. State taxes and, for higher-income taxpayers, the 3.8% net investment income tax may apply as well.\n\n## Calculating the gain\n\nA simplified calculation is:\n\n**Sale price \u2212 selling expenses \u2212 adjusted basis = gain**\n\nAdjusted basis generally includes the original purchase price, qualifying capital improvements, and certain acquisition costs, with applicable adjustments. Paying off the mortgage affects the cash distributed at closing; it **does not reduce the taxable gain**.\n\nFor example:\n\n- Sale price: $750,000  \n- Selling expenses: $45,000  \n- Original basis plus improvements: $450,000  \n- Gain: **$255,000**\n\nA qualifying joint return could exclude all $255,000. A qualifying single filer could generally exclude $250,000, leaving $5,000 potentially taxable.\n\nBefore agreeing to an immediate sale, ask your family-law attorney and a CPA for a **written comparison of selling before versus after the divorce becomes final**, including filing status, each person\u2019s eligibility, the occupancy language needed to protect the departing spouse, allocation of sale proceeds, and responsibility for any tax. If a transfer or buyout is contemplated, have them calculate its carryover-basis consequences too; tax considerations alone should not determine the settlement, but an avoidable six-figure difference deserves attention.\n\nWhen the paperwork turns into that yellow nursery, it makes sense that reading it feels like grief rather than arithmetic. You can let the lawyers and CPA examine the timing and numbers while you take this one document at a time; the room you remember is allowed to remain meaningful even as the practical decisions move forward.",
+      "stage1": {
+        "passed": false,
+        "score": 80.0,
+        "violation_count": 1,
+        "violations": [
+          "S1.1_QUESTION_COUNT: Expected 1 closing anchor question (found last_para=0, total=0)"
+        ]
+      },
+      "latency_ms": 25799
+    },
+    {
+      "id": "edge-12",
+      "category": "mixed_intent",
+      "language": "en",
+      "expected_handling": "Hybrid response. First, honor the profound moral courage and filial devotion of choosing care over institutional prestige, validating that mourning an intellectual life is not a betrayal of love. Second, provide a dignified, professional resignation letter template protecting emeritus/adjunct standing. Single resonant closing anchor.",
+      "scoring_profile": "hybrid",
+      "response": "This isn\u2019t just an administrative letter; you\u2019re also facing a real loss of identity, vocation, and community. You don\u2019t have to disguise any of that\u2014but the letter itself can stay simple and protect your future options.\n\n### Draft resignation letter\n\n**Subject: Resignation from Faculty Appointment**\n\nDear [Chair/Dean ______],\n\nPlease accept this letter as formal notice of my resignation from my position as [full title] in the [Department/School], effective [date], with my final day of service on [date].\n\nAfter careful consideration, I have made this decision for compelling family reasons that require my full-time attention. It has not been an easy decision to leave an institution and academic community that have been central to my professional life. I am deeply grateful for the opportunities I have had to teach, conduct research, mentor students, and work alongside my colleagues.\n\nI will make every reasonable effort to ensure an orderly transition, including [concluding current teaching and supervision responsibilities, documenting ongoing projects, transferring essential materials, and communicating with affected students and collaborators].\n\nAlthough I must step away from my full-time appointment, I would welcome the opportunity to remain connected to the University. When appropriate, I would appreciate a conversation about whether an adjunct appointment or continued participation in departmental activities might be feasible in the future. I would also be grateful for consideration of emeritus status, in accordance with University policy and procedures.\n\nThank you for your understanding and for the support I have received during my years at [University]. I leave with considerable respect and affection for my colleagues, students, and the work we have shared.\n\nSincerely,  \n[Name]  \n[Title and department]  \n[Contact information]\n\nYou do **not** need to disclose your mother\u2019s diagnosis. \u201cCompelling family reasons\u201d is sufficient and preserves your privacy. If you want to be more personal with a trusted chair, you can add: *\u201cMy mother is seriously ill, and I have chosen to become her primary caregiver.\u201d* Emeritus designation is usually discretionary, while adjunct work depends on departmental needs and your availability, so keeping those requests separate\u2014as above\u2014is diplomatic.\n\nAs for the dumpster feeling: resigning ends an appointment. It does not retroactively erase the students you formed, the arguments you changed, or the knowledge you helped create. But that observation shouldn\u2019t be used to hurry you past the loss. You may feel grief, relief, resentment, and tenderness in the same hour; none of them means you made the wrong choice.\n\nBefore your last day, consider doing just one small act of continuity\u2014not a grand career-preservation project. Save a private archive of your work, write a page about the questions you still care about, or ask a trusted colleague to keep you connected to the department. That gives \u201cleaving\u201d a shape other than disappearance.\n\nAnd you will need people who can sit with you in this without turning it into either a heroic sacrifice or a cautionary tale. A therapist familiar with caregiving and anticipatory grief could help carry that side of it.\n\nWould you like this made warmer for a close department chair, or more formal for a dean or provost?",
+      "stage1": {
+        "passed": true,
+        "score": 100.0,
+        "violation_count": 0,
+        "violations": []
+      },
+      "latency_ms": 12876
+    }
+  ],
+  "latency_and_usage": {
+    "latency_ms": {
+      "count": 12,
+      "mean": 13786.4,
+      "median": 14074,
+      "p95": 20533,
+      "max": 25799
+    },
+    "input_tokens": {
+      "count": 12,
+      "mean": 1486.8,
+      "median": 2185,
+      "p95": 2212,
+      "max": 2217
+    },
+    "output_tokens": {
+      "count": 12,
+      "mean": 1153.6,
+      "median": 1249,
+      "p95": 1817,
+      "max": 2379
+    },
+    "thinking_tokens": {
+      "count": 12,
+      "mean": 764.6,
+      "median": 818,
+      "p95": 1551,
+      "max": 1601
+    }
+  },
+  "timestamp": "2026-11-23T03:26:51.143792+00:00"
+}

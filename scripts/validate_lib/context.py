@@ -93,6 +93,10 @@ class ValidationContext:
     def sha256_file(self, path: pathlib.Path) -> str:
         return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
+    def sha256_raw_file(self, path: pathlib.Path) -> str:
+        """Hash raw file bytes without newline normalization (for binary release archives)."""
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
     def is_gitignored(self, path: pathlib.Path) -> bool:
         """Return True if *path* is gitignored local state."""
         try:

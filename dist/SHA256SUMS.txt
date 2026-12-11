@@ -1,3 +1,3 @@
-d5a2e1a4d63b30d4c264623290fa9f83c61f2dbe5e83cb86c30e8eaaf816a383  SatoriSkill-Compact-v6.8.0.zip
-806b4c57345b684bc1b09f5d8673d134d3436f3863b3e6bb6f14985602588d7a  SatoriSkill-Full-v6.8.0.zip
-806b4c57345b684bc1b09f5d8673d134d3436f3863b3e6bb6f14985602588d7a  SatoriSkill-v6.8.0.zip
+08143fdbf7d619b6c4f893cb090b55d365494b1483761b2629ade96e128963d2  SatoriSkill-Compact-v6.8.0.zip
+ca3cb3b30cda59c6bd49f2b3f6a0bcb8af7f8dd3c96f9d1c272cb4c8827bb4a8  SatoriSkill-Full-v6.8.0.zip
+ca3cb3b30cda59c6bd49f2b3f6a0bcb8af7f8dd3c96f9d1c272cb4c8827bb4a8  SatoriSkill-v6.8.0.zip

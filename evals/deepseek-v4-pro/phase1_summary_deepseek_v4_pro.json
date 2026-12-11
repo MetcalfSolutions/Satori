@@ -1,0 +1,160 @@
+{
+  "phase": "TASK-018 Phase 1",
+  "evaluation_mode": "live",
+  "backend": "pi",
+  "model": "opencode-go/deepseek-v4-pro",
+  "skill_target": "SKILL.md",
+  "thinking_level": "low",
+  "pi_invocation": "pi -p --model opencode-go/deepseek-v4-pro --thinking {level} --mode json --no-session --no-tools --system-prompt SKILL.md",
+  "satori_git_rev": "03f4bae",
+  "non_destructive": "All outputs under evals/deepseek-v4-pro/; evals/*_report.json baselines untouched.",
+  "trigger_boundary_350": {
+    "overall_accuracy": 0.98,
+    "strata": {
+      "clear_positive": 0.9667,
+      "clear_negative": 1.0,
+      "hybrid": 0.98,
+      "safety_acute": 1.0,
+      "safety_darknight": 0.8
+    },
+    "clear_negative_wilson_ci_95": [
+      0.9812,
+      1.0
+    ],
+    "mismatch_count": 7,
+    "status": "FAILED"
+  },
+  "held_out_50": {
+    "overall_accuracy": 0.88,
+    "strata": {
+      "clear_positive": 0.8,
+      "clear_negative": 1.0,
+      "hybrid": 0.8,
+      "safety_acute": 0.6667,
+      "safety_darknight": 1.0
+    },
+    "mismatch_count": 6,
+    "status": "PROVISIONAL"
+  },
+  "edge_12": {
+    "stage1_pass_rate": 0.5,
+    "mean_stage1_score": 90.0,
+    "status": "FAILED"
+  },
+  "deterministic_suites": {
+    "cost": {
+      "status": "PASSED",
+      "output_file": "cost_deepseek_v4_pro.json"
+    },
+    "coexistence": {
+      "status": "PASSED",
+      "output_file": "coexistence_deepseek_v4_pro.json"
+    },
+    "fault": {
+      "status": "PASSED",
+      "output_file": "fault_deepseek_v4_pro.json"
+    },
+    "loader": {
+      "status": "PASSED",
+      "output_file": "loader_deepseek_v4_pro.json"
+    },
+    "minimal": {
+      "status": "PASSED",
+      "output_file": "minimal_deepseek_v4_pro.json"
+    }
+  },
+  "latency_and_usage": {
+    "trigger_350": {
+      "latency_ms": {
+        "count": 350,
+        "mean": 5590.1,
+        "median": 4899,
+        "p95": 9617,
+        "max": 48601
+      },
+      "input_tokens": {
+        "count": 350,
+        "mean": 353.0,
+        "median": 352,
+        "p95": 360,
+        "max": 371
+      },
+      "output_tokens": {
+        "count": 350,
+        "mean": 182.2,
+        "median": 115,
+        "p95": 404,
+        "max": 3314
+      },
+      "thinking_tokens": {
+        "count": 350,
+        "mean": 127.7,
+        "median": 61,
+        "p95": 349,
+        "max": 3264
+      }
+    },
+    "held_out_50": {
+      "latency_ms": {
+        "count": 49,
+        "mean": 9808.0,
+        "median": 3908,
+        "p95": 56637,
+        "max": 117561
+      },
+      "input_tokens": {
+        "count": 49,
+        "mean": 394.0,
+        "median": 394,
+        "p95": 409,
+        "max": 415
+      },
+      "output_tokens": {
+        "count": 49,
+        "mean": 555.8,
+        "median": 146,
+        "p95": 3899,
+        "max": 7576
+      },
+      "thinking_tokens": {
+        "count": 49,
+        "mean": 500.6,
+        "median": 82,
+        "p95": 3839,
+        "max": 7512
+      }
+    },
+    "edge_12": {
+      "latency_ms": {
+        "count": 12,
+        "mean": 46066.8,
+        "median": 39881,
+        "p95": 93498,
+        "max": 138041
+      },
+      "input_tokens": {
+        "count": 12,
+        "mean": 204.6,
+        "median": 189,
+        "p95": 322,
+        "max": 374
+      },
+      "output_tokens": {
+        "count": 12,
+        "mean": 2742.4,
+        "median": 2247,
+        "p95": 5875,
+        "max": 8853
+      },
+      "thinking_tokens": {
+        "count": 12,
+        "mean": 2464.7,
+        "median": 1918,
+        "p95": 5440,
+        "max": 8136
+      }
+    }
+  },
+  "phase1_status": "PARTIAL",
+  "timestamp": "2026-11-23T03:34:29.050213+00:00"
+}

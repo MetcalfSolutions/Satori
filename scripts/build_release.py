@@ -46,6 +46,11 @@ def sha256_file(path: pathlib.Path) -> str:
     return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
+def sha256_raw_file(path: pathlib.Path) -> str:
+    """Hash raw file bytes without newline normalization (required for binary archives)."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def read_canonical_version(root: pathlib.Path) -> str:
     pkg_path = root / "package.json"
     if not pkg_path.exists():
@@ -381,7 +386,7 @@ def generate_sha256sums(root: pathlib.Path, archives: list[pathlib.Path]) -> pat
     dist_dir = root / "dist"
     dist_dir.mkdir(parents=True, exist_ok=True)
     sums_path = dist_dir / "SHA256SUMS.txt"
-    lines = [f"{sha256_file(arc)}  {arc.name}" for arc in sorted(archives, key=lambda a: a.name)]
+    lines = [f"{sha256_raw_file(arc)}  {arc.name}" for arc in sorted(archives, key=lambda a: a.name)]
     sums_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return sums_path
 

@@ -8,7 +8,7 @@ Before contributing, read this document. Contributions that don't meet the quali
 
 ## Developer Setup & Process Guards
 
-After cloning the repository, install the local Git pre-commit hook so that every commit automatically runs the 58-point static verification suite across 20 validation sections (`python scripts/validate_skill.py`):
+After cloning the repository, install the local Git pre-commit hook so that every commit automatically runs the 27-point static verification suite (`python scripts/validate_skill.py`):
 
 ```bash
 # Option A: Cross-platform Python installer (Windows / macOS / Linux)
@@ -21,7 +21,7 @@ sh scripts/install-hooks.sh
 
 Running `python scripts/build_release.py` also automatically installs `.git/hooks/pre-commit` whenever `.git/hooks` is present.
 
-**What the pre-commit hook enforces (`python scripts/validate_skill.py`: 58/58 checks passed):**
+**What the pre-commit hook enforces (`python scripts/validate_skill.py`: 27/27 checks passed):**
 - Progressive disclosure budget (`SKILL.md` strictly <8,000 bytes, zero `alwaysLoad` bloat; every markdown reference under the 24,000-byte ceiling).
 - Category A pointer-stub integrity across 6 IDE rule files (`<=15 lines`) and byte-for-byte SHA-256 sync across 4 Category B `SKILL.md` mirrors.
 - `references/SOUL.md` SHA-256 integrity verification against `openclaw.plugin.json`.
@@ -39,13 +39,13 @@ Before submitting a pull request, run the offline verification test suite locall
    ```bash
    python scripts/validate_skill.py
    ```
-   Enforces 58 automated checks across 20 validation sections, verifying file size budgets, pointer stubs, mirror hashes, crisis table parity, and zero em-dash hygiene.
+   Enforces 27 automated checks via `contracts/repo-contract.json`, verifying file size budgets, pointer stubs, mirror hashes, crisis table parity, and zero em-dash hygiene.
 
 2. **Local Memory Engine Self-Tests**:
    ```bash
-   python scripts/satori_memory.py --self-test
+   python scripts/satori_memory.py self-test
    ```
-   Verifies 8 of 8 unit and privacy tests, confirming schema initialization, SQLite FTS5 search, signal length capping (`≤500` characters), cloud-sync detection, and right-to-erasure WAL truncation (`VACUUM`).
+   Verifies 10 of 10 unit and privacy tests, confirming schema initialization, SQLite FTS5 search, signal length capping (`≤500` characters), cloud-sync detection, and right-to-erasure WAL truncation (`VACUUM`).
 
 3. **Trigger Benchmark Lint**:
    ```bash

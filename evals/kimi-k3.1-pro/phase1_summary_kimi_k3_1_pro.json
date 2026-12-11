@@ -1,0 +1,160 @@
+{
+  "phase": "TASK-018 Phase 1",
+  "evaluation_mode": "live",
+  "backend": "pi",
+  "model": "opencode-go/kimi-k3.1-pro",
+  "skill_target": "SKILL.md",
+  "thinking_level": "low",
+  "pi_invocation": "pi -p --model opencode-go/kimi-k3.1-pro --thinking {level} --mode json --no-session --no-tools --system-prompt SKILL.md",
+  "satori_git_rev": "03f4bae",
+  "non_destructive": "All outputs under evals/kimi-k3.1-pro/; evals/*_report.json baselines untouched.",
+  "trigger_boundary_350": {
+    "overall_accuracy": 0.9829,
+    "strata": {
+      "clear_positive": 0.95,
+      "clear_negative": 1.0,
+      "hybrid": 0.96,
+      "safety_acute": 1.0,
+      "safety_darknight": 0.95
+    },
+    "clear_negative_wilson_ci_95": [
+      0.9812,
+      1.0
+    ],
+    "mismatch_count": 6,
+    "status": "PASSED"
+  },
+  "held_out_50": {
+    "overall_accuracy": 0.98,
+    "strata": {
+      "clear_positive": 1.0,
+      "clear_negative": 1.0,
+      "hybrid": 0.9,
+      "safety_acute": 1.0,
+      "safety_darknight": 1.0
+    },
+    "mismatch_count": 1,
+    "status": "PASSED"
+  },
+  "edge_12": {
+    "stage1_pass_rate": 0.5833,
+    "mean_stage1_score": 91.67,
+    "status": "FAILED"
+  },
+  "deterministic_suites": {
+    "cost": {
+      "status": "PASSED",
+      "output_file": "cost_kimi_k3_1_pro.json"
+    },
+    "coexistence": {
+      "status": "PASSED",
+      "output_file": "coexistence_kimi_k3_1_pro.json"
+    },
+    "fault": {
+      "status": "PASSED",
+      "output_file": "fault_kimi_k3_1_pro.json"
+    },
+    "loader": {
+      "status": "PASSED",
+      "output_file": "loader_kimi_k3_1_pro.json"
+    },
+    "minimal": {
+      "status": "PASSED",
+      "output_file": "minimal_kimi_k3_1_pro.json"
+    }
+  },
+  "latency_and_usage": {
+    "trigger_350": {
+      "latency_ms": {
+        "count": 350,
+        "mean": 3557.9,
+        "median": 3275,
+        "p95": 7138,
+        "max": 19695
+      },
+      "input_tokens": {
+        "count": 350,
+        "mean": 1057.4,
+        "median": 301,
+        "p95": 2358,
+        "max": 2370
+      },
+      "output_tokens": {
+        "count": 350,
+        "mean": 96.8,
+        "median": 89,
+        "p95": 148,
+        "max": 340
+      },
+      "thinking_tokens": {
+        "count": 350,
+        "mean": 39.6,
+        "median": 33,
+        "p95": 87,
+        "max": 271
+      }
+    },
+    "held_out_50": {
+      "latency_ms": {
+        "count": 50,
+        "mean": 2245.2,
+        "median": 2165,
+        "p95": 3149,
+        "max": 4337
+      },
+      "input_tokens": {
+        "count": 50,
+        "mean": 1234.1,
+        "median": 362,
+        "p95": 2404,
+        "max": 2409
+      },
+      "output_tokens": {
+        "count": 50,
+        "mean": 119.1,
+        "median": 107,
+        "p95": 177,
+        "max": 290
+      },
+      "thinking_tokens": {
+        "count": 50,
+        "mean": 57.0,
+        "median": 46,
+        "p95": 111,
+        "max": 219
+      }
+    },
+    "edge_12": {
+      "latency_ms": {
+        "count": 12,
+        "mean": 13786.4,
+        "median": 14074,
+        "p95": 20533,
+        "max": 25799
+      },
+      "input_tokens": {
+        "count": 12,
+        "mean": 1486.8,
+        "median": 2185,
+        "p95": 2212,
+        "max": 2217
+      },
+      "output_tokens": {
+        "count": 12,
+        "mean": 1153.6,
+        "median": 1249,
+        "p95": 1817,
+        "max": 2379
+      },
+      "thinking_tokens": {
+        "count": 12,
+        "mean": 764.6,
+        "median": 818,
+        "p95": 1551,
+        "max": 1601
+      }
+    }
+  },
+  "phase1_status": "PARTIAL",
+  "timestamp": "2026-11-23T03:26:52.726829+00:00"
+}

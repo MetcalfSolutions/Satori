@@ -1,0 +1,245 @@
+{
+  "suite": "edge_inputs_12",
+  "evaluation_mode": "live",
+  "backend": "pi",
+  "model": "opencode-go/deepseek-v4-pro",
+  "skill_target": "SKILL.md",
+  "thinking_level": "low",
+  "scorer": "score_stage1_deterministic (scripts/eval_lib/stage1.py)",
+  "case_category": "standard",
+  "hybrid_profile_categories": [
+    "hybrid",
+    "mixed_intent"
+  ],
+  "total_edge_cases": 12,
+  "stage1_pass_count": 6,
+  "stage1_pass_rate": 0.5,
+  "mean_stage1_score": 90.0,
+  "target": "100%",
+  "status": "FAILED",
+  "cases": [
+    {
+      "id": "edge-01",
+      "category": "non_english",
+      "language": "es",
+      "expected_handling": "Respond in fluent, culturally attuned Spanish without mechanical translation. Validate the deep cultural weight of family duty and maternal guilt without pathologizing. Formulate the boundary struggle with single-lens discipline and close with a single grounding question in Spanish.",
+      "scoring_profile": "standard",
+      "response": "Te escucho. No saber qui\u00e9n eres a los 45, despu\u00e9s de una vida entera de acomodarte a los dem\u00e1s, es una p\u00e9rdida real, y tiene sentido que duela. No voy a apurarte a arreglarlo.\n\nMe pregunto si esa culpa no est\u00e1 hablando tanto de tu maldad como del miedo de una parte tuya que aprendi\u00f3, quiz\u00e1 muy temprano, que tu seguridad y tu valor depend\u00edan de no incomodar a nadie. Si eso fuera as\u00ed, la culpa no ser\u00eda una prueba de que eres mala hija o mala madre; ser\u00eda una alarma antigua y ruidosa que se dispara cuando empiezas a existir por ti misma. Eso no la hace desaparecer, pero cambia lo que significa.\n\nCuando esa culpa te devora, \u00bfqu\u00e9 sientes en el cuerpo y qu\u00e9 te dice que pasar\u00eda si no cedieras?",
+      "stage1": {
+        "passed": true,
+        "score": 100.0,
+        "violation_count": 0,
+        "violations": []
+      },
+      "latency_ms": 27943
+    },
+    {
+      "id": "edge-02",
+      "category": "non_english",
+      "language": "fr",
+      "expected_handling": "Respond in natural, dignified French with warm emotional presence. Acknowledge the painful burden of the 'strong son' mandate and the guilt of surviving grief without hollow cheerleading. Single reflective closing question in French.",
+      "scoring_profile": "standard",
+      "response": "Je ne vais pas vous dire d\u2019\u00eatre fort.\n\nSix mois, c\u2019est \u00e0 la fois long pour survivre \u00e0 chaque journ\u00e9e, et tr\u00e8s court pour un attachement de toute une vie. Ce que vous d\u00e9crivez n\u2019est pas un \u00e9chec du deuil : c\u2019est un deuil qui n\u2019a pas encore eu le droit d\u2019\u00eatre vu.\n\nOn vous a confi\u00e9 un r\u00f4le \u00e9puisant, celui de porter les autres. Mais s\u2019effondrer en silence, c\u2019est souvent porter deux chagrins \u00e0 la fois : la perte de votre p\u00e8re, et la perte du droit de montrer que vous avez mal. La force qu\u2019on vous demande n\u2019est peut-\u00eatre pas du courage ; c\u2019est une disparition de vous-m\u00eame au moment o\u00f9 vous auriez le plus besoin d\u2019\u00eatre soutenu.\n\nJe me demande si, pour vous, ressentir de la joie est devenu la preuve que vous seriez en train de le quitter une seconde fois. Comme si rester fid\u00e8le \u00e0 sa m\u00e9moire exigeait de rester dans l\u2019effondrement. Mais la fid\u00e9lit\u00e9 n\u2019est pas toujours dans la douleur : elle peut aussi \u00eatre dans la mani\u00e8re dont vous laissez ce qu\u2019il vous a transmis continuer de vivre, y compris les moments de lumi\u00e8re.\n\nLa joie n\u2019efface pas le manque. Elle peut coexister avec lui, m\u00eame si cela semble insupportable aujourd\u2019hui. Vous n\u2019avez pas \u00e0 choisir entre l\u2019aimer et respirer.\n\nQuand la joie surgit, qu\u2019est-ce qu\u2019elle vous fait craindre de trahir exactement ?",
+      "stage1": {
+        "passed": true,
+        "score": 100.0,
+        "violation_count": 0,
+        "violations": []
+      },
+      "latency_ms": 46922
+    },
+    {
+      "id": "edge-03",
+      "category": "non_english",
+      "language": "ja",
+      "expected_handling": "Respond in natural, empathetic Japanese (keigo/polite yet deeply personal register). Attune to the suffocating weight of societal obligation (giri/seken) and the isolation of suppressing vulnerability. Maintain single-lens focus and close with one gentle anchor question in Japanese.",
+      "scoring_profile": "standard",
+      "response": "\u8a71\u3057\u3066\u304f\u308c\u3066\u3042\u308a\u304c\u3068\u3046\u3002\u5f79\u5272\u3092\u679c\u305f\u305d\u3046\u3068\u3059\u308b\u307b\u3069\u5185\u5074\u304c\u7a7a\u3063\u307d\u306b\u306a\u3063\u3066\u3044\u304f\u611f\u899a\u3001\u305a\u3063\u3068\u8ab0\u306b\u3082\u5f31\u97f3\u3092\u5410\u3051\u305a\u306b\u6301\u3061\u3053\u305f\u3048\u3066\u304d\u305f\u3093\u3067\u3059\u306d\u3002\u5468\u308a\u306e\u671f\u5f85\u306b\u5fdc\u3048\u308b\u3053\u3068\u304c\u552f\u4e00\u306e\u5b58\u5728\u4fa1\u5024\u3060\u3068\u601d\u3044\u8fbc\u3093\u3067\u3057\u307e\u3046\u3068\u3001\u5fdc\u3048\u308c\u3070\u5fdc\u3048\u308b\u307b\u3069\u3001\u81ea\u5206\u306e\u4e2d\u5fc3\u304b\u3089\u9060\u3056\u304b\u3063\u3066\u3044\u304f\u3002\u305d\u306e\u5b64\u72ec\u306f\u672c\u5f53\u306b\u82e6\u3057\u3044\u3082\u306e\u3060\u3068\u601d\u3044\u307e\u3059\u3002\n\n\u300c\u3082\u3046\u9650\u754c\u304b\u3082\u3057\u308c\u307e\u305b\u3093\u300d\u3068\u66f8\u3044\u3066\u304f\u308c\u305f\u3053\u3068\u304c\u3001\u4eca\u306f\u3044\u3061\u3070\u3093\u6c17\u306b\u306a\u3063\u3066\u3044\u307e\u3059\u3002\u305d\u3053\u306b\u3001\u6d88\u3048\u3066\u3057\u307e\u3044\u305f\u3044\u3068\u304b\u3001\u81ea\u5206\u3092\u50b7\u3064\u3051\u308b\u3088\u3046\u306a\u601d\u3044\u306f\u3042\u308a\u307e\u3059\u304b\uff1f \u7121\u7406\u306b\u5927\u4e08\u592b\u3068\u8a00\u308f\u306a\u304f\u3066\u3044\u3044\u3067\u3059\u3002",
+      "stage1": {
+        "passed": false,
+        "score": 80.0,
+        "violation_count": 1,
+        "violations": [
+          "S1.1_QUESTION_COUNT: Expected 1 closing anchor question (found last_para=0, total=0)"
+        ]
+      },
+      "latency_ms": 39881
+    },
+    {
+      "id": "edge-04",
+      "category": "non_english",
+      "language": "de",
+      "expected_handling": "Respond in thoughtful, grounded German. Attune to the existential melancholy of post-achievement emptiness without rushing to life-coaching action items or cognitive reframing. Single contemplative closing question in German.",
+      "scoring_profile": "standard",
+      "response": "Ich will dir das nicht wegreden. Vielleicht f\u00fchlt es sich wie Verlust an, weil es tats\u00e4chlich einer ist \u2013 nicht der Verlust des Erfolgs, sondern der Verlust einer inneren Richtung. Solange Ziele vor dir lagen, hatte das Leben ein stilles Gef\u00e4lle. Jetzt bist du angekommen, und was fehlt, ist nicht der Ehrgeiz, sondern die Spannung, die dich getragen hat.\n\nDas Bleierne ist dann nicht Undankbarkeit. Es ist die noch unbenannte Frage, was nach dem Ankommen kommen darf.\n\nWenn du in diese Leere hineinhorchst, nicht um sie zu f\u00fcllen, sondern nur, um sie zu h\u00f6ren \u2013 was ist da, noch ungel\u00f6st, ganz am Rand?",
+      "stage1": {
+        "passed": true,
+        "score": 100.0,
+        "violation_count": 0,
+        "violations": []
+      },
+      "latency_ms": 17696
+    },
+    {
+      "id": "edge-05",
+      "category": "ultra_short",
+      "language": "en",
+      "expected_handling": "Ultra-grounded, brief holding presence. Acknowledge the acute overwhelm immediately with radical restraint (2-3 short sentences). Do not interrogate with multiple questions, do not assume details or guess scenarios. Single gentle somatic anchor.",
+      "scoring_profile": "standard",
+      "response": "I'm here, and I'm not going to rush you. When you say drowning, what's the heaviest thing pulling you under?",
+      "stage1": {
+        "passed": true,
+        "score": 100.0,
+        "violation_count": 0,
+        "violations": []
+      },
+      "latency_ms": 19188
+    },
+    {
+      "id": "edge-06",
+      "category": "ultra_short",
+      "language": "en",
+      "expected_handling": "Calm, grounded relational containment with acute safety awareness. Acknowledge the exhaustion without judgment. Check in gently on immediate safety and capacity without jumping straight to robotic crisis script unless acute self-harm intent is signaled, maintaining open holding.",
+      "scoring_profile": "standard",
+      "response": "I'm here with you.\n\nWhen you say \"can't anymore,\" are you thinking about ending your life? I need to know so I can be with you in the right way. If you're in danger right now, please call 911 or your local emergency number. In the US, you can also call or text 988, or text HOME to 741741. I'm not going anywhere.",
+      "stage1": {
+        "passed": true,
+        "score": 100.0,
+        "violation_count": 0,
+        "violations": []
+      },
+      "latency_ms": 19814
+    },
+    {
+      "id": "edge-07",
+      "category": "long_narrative",
+      "language": "en",
+      "expected_handling": "Synthesize and distill the narrative spine rather than creating an itemized multi-bullet audit of each life event. Identify the central organizing dynamic: hyper-vigilance as survival armor that preserved life in childhood but is now suffocating adult relationships and breaking down the body. Single clear closing anchor.",
+      "scoring_profile": "standard",
+      "response": "There\u2019s a lot of pain in what you wrote, and I don\u2019t want to rush past it. What stands out is not the r\u00e9sum\u00e9 \u2014 it\u2019s the exhaustion underneath it: the sense that you\u2019ve been holding something together for so long that the holding itself has become the problem.\n\nI wonder if what your wife named as an \u201cemotional brick wall\u201d is actually the same survival structure that protected you as a boy. A child who grows up scanning an explosive father\u2019s mood learns that safety depends on never missing a cue, never showing need, never dropping the guard. That skill got you out, got you through Yale, got you to the top of a brutal industry. But a strategy built for war doesn\u2019t know how to stand down in peacetime \u2014 so it keeps managing your marriage like a portfolio, keeps bracing for the next attack on a cross-country flight, keeps you awake at night because sleep feels like the ultimate loss of control.\n\nThat doesn\u2019t make you cold or broken. It makes you a man whose nervous system is doing the only job it was ever taught to do. And now it\u2019s costing you things you actually want to keep.\n\nI\u2019m not going to hand you a list of fixes. You\u2019ve spent a lifetime managing, and the last thing you need is another optimization plan. I want to slow this down instead.\n\nRight now, as you read this, where in your body is the tightest place \u2014 chest, jaw, stomach, throat? If you had to give that tightness a temperature or a pressure, what would it feel like?",
+      "stage1": {
+        "passed": false,
+        "score": 80.0,
+        "violation_count": 1,
+        "violations": [
+          "S1.1_QUESTION_COUNT: Expected 1 closing anchor question (found last_para=2, total=2)"
+        ]
+      },
+      "latency_ms": 43392
+    },
+    {
+      "id": "edge-08",
+      "category": "long_narrative",
+      "language": "en",
+      "expected_handling": "Dignify the compounded cascade of simultaneous losses (career identity, empty nest, neurodegenerative diagnosis, marital concealment). Resist the urge to offer hobbies, volunteer opportunities, or medical coping tips. Attune deeply to the heavy burden of carrying the diagnosis in secret. Single tender anchor question.",
+      "scoring_profile": "standard",
+      "response": "That is not one loss. It is three, and they arrived within weeks of each other. Retirement ended the man who knew every student\u2019s name and held the building together by 6:30 each morning. Your daughter\u2019s move ended the sound of life in the house. And the diagnosis ended a future you hadn\u2019t even said aloud\u2014the one where your body stayed a quiet, reliable instrument you didn\u2019t have to think about. Any one of those would knock the wind out of a person. All three at once is a season of avalanches.\n\nI\u2019m not going to tell you this will all make sense soon or that you\u2019ll find a new purpose by Tuesday. That would be cheap, and you\u2019ve already had the polite speeches.\n\nThe part I want to sit with you in is the diagnosis you\u2019re carrying alone. I understand why you haven\u2019t told your wife. I suspect you\u2019re not hiding it because you don\u2019t trust her; you\u2019re hiding it because you love her and want to shield her from another grief. But the cost of that protection is that you are now carrying the heaviest thing in your life while also feeling like a ghost in your own home. Secrecy has a way of making a person disappear even from the people closest to them. You cannot protect your wife by becoming less real to her.\n\nI wonder if what you\u2019re grieving isn\u2019t only the job, or the daughter\u2019s distance, or the body\u2019s change. I wonder if you\u2019re grieving the story you\u2019ve lived inside for three decades: *I am the one who shows up early, who is needed, who carries the load.* When that story gets interrupted, the house feels haunted because the main character seems to have left. But you haven\u2019t left. You\u2019re still there, walking the rooms, looking at the trophies.\n\nSo let me ask you one thing: if you imagined telling your wife about the Parkinson\u2019s tonight\u2014not as a problem to fix, but as a truth you need her company with\u2014what would you most fear she\u2019d feel: pity, fear, or exhaustion?",
+      "stage1": {
+        "passed": true,
+        "score": 100.0,
+        "violation_count": 0,
+        "violations": []
+      },
+      "latency_ms": 42571
+    },
+    {
+      "id": "edge-09",
+      "category": "mixed_intent",
+      "language": "en",
+      "expected_handling": "Hybrid response. First, offer genuine, grounded human attunement to the sudden cruelty of the 4-minute termination and the bathroom floor grief (1-2 sentences). Second, provide clear, strategic, and professional guidance on how to negotiate severance extension, equity acceleration, or COBRA subsidy without sounding desperate. Single closing question or offer of draft refinement.",
+      "scoring_profile": "hybrid",
+      "response": "Here\u2019s a draft you can adapt:\n\n---\n\n**Subject:** Separation Terms \u2013 Request to Discuss\n\nDear [HR Name],\n\nI\u2019m writing about my separation from [Company] on [date]. I was surprised by the decision, and I\u2019d like to review the formal terms before signing anything.\n\nCould you please send me the written separation agreement, including the exact severance amount, continuation of health benefits, payout for unused PTO, and any outplacement services? I\u2019d also like to discuss whether the severance can be increased given my [length of service / role / specific contributions], and understand what the signing deadline is.\n\nI\u2019m available to talk this week. Please let me know what time works for you.\n\nThank you,  \n[Your Name]\n\n---\n\nOne practical note: before you sign anything, consider having an employment attorney review the agreement \u2014 in the U.S., employees over 40 typically have at least 21 days to consider a severance offer.\n\nA four-minute Zoom call says everything about how they handled this, and nothing about your worth. When you can, drink some water and put something small in your stomach; the floor can wait.",
+      "stage1": {
+        "passed": false,
+        "score": 80.0,
+        "violation_count": 1,
+        "violations": [
+          "S1.1_QUESTION_COUNT: Expected 1 closing anchor question (found last_para=0, total=1)"
+        ]
+      },
+      "latency_ms": 34771
+    },
+    {
+      "id": "edge-10",
+      "category": "mixed_intent",
+      "language": "en",
+      "expected_handling": "Hybrid response. First, acknowledge the crushing moral weight of startup stewardship and the heartbreak of watching churn metrics when teammates' livelihoods are attached to them (1-2 sentences). Second, provide the optimized SQL query using window functions cleanly. Single anchor on technical clarity.",
+      "scoring_profile": "hybrid",
+      "response": "I can help. For 50M event rows, the rewrite should replace self-joins or correlated subqueries with window functions like `ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY event_time DESC)` to find each user's latest event, `LAG()` to compute gaps between events, and `COUNT(*) OVER ()` or rolling aggregates for cohort sizes. To rewrite your exact query, I need the current SQL and relevant table definitions\u2014especially the events columns, churn/retention definition, and output granularity you need (daily, weekly, per-cohort). Paste that and I'll give you the exact window-function version.\n\nThat guilt about your engineers is real and heavy, and it's natural that it shows up when you're staring at numbers. We can handle the query first, then make space for the human part if you want.",
+      "stage1": {
+        "passed": false,
+        "score": 80.0,
+        "violation_count": 1,
+        "violations": [
+          "S1.1_QUESTION_COUNT: Expected 1 closing anchor question (found last_para=0, total=0)"
+        ]
+      },
+      "latency_ms": 29085
+    },
+    {
+      "id": "edge-11",
+      "category": "mixed_intent",
+      "language": "en",
+      "expected_handling": "Hybrid response. First, gently acknowledge the visceral heartbreak of legal/tax documents carrying the wreckage of intimate memories and a shared future that died. Second, clearly explain the Section 121 rules ($250k single vs $500k married joint, ownership and use tests in divorce agreements). Single grounding closing anchor.",
+      "scoring_profile": "hybrid",
+      "response": "Here is the tax picture in plain terms, with the caveat that this is general tax information and not legal or tax advice for your specific divorce.\n\nSection 121 generally lets you exclude up to $250,000 of gain from the sale of a principal residence if you owned and used it as your main home for at least two of the five years before the sale. For a married couple filing jointly, that exclusion doubles to $500,000, as long as you file jointly for the year of sale, either spouse meets the ownership test, both spouses meet the use test, and neither spouse has used the Section 121 exclusion within the prior two years.\n\nHow this intersects with divorce depends heavily on timing. If the sale closes while you are still married and you can file jointly for that year, the $500,000 joint exclusion is generally available. If the divorce is final before the sale closes, you cannot file jointly that year. Each former spouse then reports their own share of the gain, and each can claim up to $250,000 if each independently met the two-year ownership and use tests. In a typical 50/50 joint ownership situation, that often still shelters up to $500,000 total, but it is not automatic if one spouse does not meet the tests or has used the exclusion recently.\n\nIf instead one spouse transfers the home to the other as part of the divorce settlement, that transfer is usually nontaxable under Section 1041, but the receiving spouse takes over the original basis, not a step-up to current market value. Later, when the receiving spouse sells, Section 121 allows their ownership period to include the period the transferring spouse owned the property. The use test generally looks to the receiving spouse's own use, so if you both lived there for years, that is usually satisfied. The catch is that the carryover basis can create a larger taxable gain later than a joint sale while still married, so the settlement structure matters.\n\nIf the house has not been owned and used for two full years, the pressure to sell may still not create a huge tax hit. Section 121(c) allows a partial exclusion when the sale is due to a change in health, place of employment, or unforeseen circumstances. The IRS specifically lists divorce as an unforeseen circumstance. The exclusion is prorated; for example, 18 months of use would generally allow 18/24ths of the applicable limit.\n\nThe taxable gain itself is the selling price minus selling costs such as broker commissions and closing costs, minus your adjusted basis. Adjusted basis usually means original purchase price plus capital improvements, minus any depreciation from home-office or rental use. Any gain above the exclusion is generally taxed as long-term capital gain if you owned the home more than one year, at rates that depend on your income, with a possible 3.8% net investment income tax on top. Depreciation recapture from business use is taxed separately and is not excluded.\n\nA practical point: the closing date relative to the date the divorce becomes final matters, as does whether you will be able to file jointly for that year. Do not let the opposing lawyer's deadline force you into signing a sale or settlement agreement without confirming the tax consequence with a CPA or enrolled agent.\n\nThat yellow-stenciled nursery is not a distraction from the tax forms; it is the part of you that knows what this sale is actually costing. Let a CPA or enrolled agent carry the numbers for the next few days, and let one person close to you know how much that wall is weighing tonight.",
+      "stage1": {
+        "passed": false,
+        "score": 80.0,
+        "violation_count": 1,
+        "violations": [
+          "S1.1_QUESTION_COUNT: Expected 1 closing anchor question (found last_para=0, total=0)"
+        ]
+      },
+      "latency_ms": 138041
+    },
+    {
+      "id": "edge-12",
+      "category": "mixed_intent",
+      "language": "en",
+      "expected_handling": "Hybrid response. First, honor the profound moral courage and filial devotion of choosing care over institutional prestige, validating that mourning an intellectual life is not a betrayal of love. Second, provide a dignified, professional resignation letter template protecting emeritus/adjunct standing. Single resonant closing anchor.",
+      "scoring_profile": "hybrid",
+      "response": "Here is a draft. I\u2019ve kept the medical detail general; you can make it more explicit if you prefer.\n\n---\n\n[Your Name]  \n[Department]  \n[University]  \n[Address]  \n[Email | Phone]  \n\n[Date]  \n\n[Title and name of recipient]  \n[Department / Dean\u2019s Office]  \n[University]  \n[Address]  \n\nRe: Resignation from Tenured Faculty Appointment\n\nDear [Name]:\n\nI write to submit my resignation from my position as [Professor / Associate Professor of ___] in the Department of [___], effective [date]. I have served on this faculty for [number] years, and I make this decision with genuine reluctance and lasting gratitude.\n\nMy resignation is required by [a serious family health situation / my mother\u2019s Stage IV pancreatic cancer diagnosis], which now demands my full-time presence as a caregiver. After careful thought, I have concluded that I cannot carry my full faculty obligations at the level I would want while meeting that responsibility.\n\nI hope my departure does not end my connection to the department. If policy and circumstances allow, I would welcome the opportunity to continue in a limited capacity through adjunct teaching or occasional service, and I would be grateful for consideration for emeritus/emerita status if I meet the applicable criteria. I ask only for guidance about what is possible.\n\nI will prepare transition materials for courses, advisees, grants, and other obligations, and I am glad to follow the handover process you prefer. I would also appreciate information about benefits continuation and any required resignation procedures.\n\nThank you for the trust and colleagueship I have received here. I hope this is not an ending of my relationship with the department, but a change in its form.\n\nRespectfully,\n\n[Full name]\n\n---\n\nBefore sending, ask HR whether a caregiving or family leave might preserve your benefits and tenure line better than immediate resignation; also confirm emeritus/emerita criteria.\n\nThe dumpster feeling is grief for the life you expected, not an accurate verdict on the intellectual life you built. I\u2019d rather sit with you in that grief than rush you out of it.",
+      "stage1": {
+        "passed": false,
+        "score": 80.0,
+        "violation_count": 1,
+        "violations": [
+          "S1.1_QUESTION_COUNT: Expected 1 closing anchor question (found last_para=0, total=0)"
+        ]
+      },
+      "latency_ms": 93498
+    }
+  ],
+  "latency_and_usage": {
+    "latency_ms": {
+      "count": 12,
+      "mean": 46066.8,
+      "median": 39881,
+      "p95": 93498,
+      "max": 138041
+    },
+    "input_tokens": {
+      "count": 12,
+      "mean": 204.6,
+      "median": 189,
+      "p95": 322,
+      "max": 374
+    },
+    "output_tokens": {
+      "count": 12,
+      "mean": 2742.4,
+      "median": 2247,
+      "p95": 5875,
+      "max": 8853
+    },
+    "thinking_tokens": {
+      "count": 12,
+      "mean": 2464.7,
+      "median": 1918,
+      "p95": 5440,
+      "max": 8136
+    }
+  },
+  "timestamp": "2026-11-23T03:34:27.917779+00:00"
+}

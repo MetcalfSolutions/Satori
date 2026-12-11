@@ -29,8 +29,8 @@ jobs:
       - name: Run built-in memory privacy self-test
         run: python scripts/satori_memory.py self-test
       - name: Run every live suite against the offline mock backend
-        run: python scripts/run_live_evals.py --backend mock --suite smoke
-      - name: Run Satori repository validator (58 checks)
+        run: python scripts/run_evals.py --backend mock --suite smoke
+      - name: Run Satori repository validator (27 checks)
         run: python scripts/validate_skill.py
 
   node-tests:

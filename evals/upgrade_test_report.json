@@ -2,7 +2,7 @@
   "status": "PASSED",
   "metric": 30,
   "test_name": "clean_room_upgrade_and_uninstall_verification",
-  "timestamp": "2026-12-11T00:03:44.256046+00:00",
+  "timestamp": "2026-12-11T12:32:41.322806+00:00",
   "baseline_version": "6.7.0",
   "target_version": "6.8.0",
   "synthetic_baseline": true,

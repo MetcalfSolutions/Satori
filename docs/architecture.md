@@ -153,9 +153,9 @@ Cross-model score spread analysis confirms a maximum spread of **4.0 points** (`
 Satori's behavior is verified through rigorous automated test suites and statistical benchmark gates:
 
 1. **Automated Static Verification (`python scripts/validate_skill.py`)**:
-   Enforces **58 automated checks** across **20 validation sections** (`evaluated_results.validator_checks_total: 58`), covering size ceilings, pointer stubs, mirror hashes, crisis directory synchronization, manifest parity, and zero em-dash hygiene.
-2. **Local Memory Engine Tests (`python scripts/satori_memory.py --self-test`)**:
-   **8 of 8 unit and privacy tests passed** (`evaluated_results.memory_self_tests_passed: 8`), validating schema initialization, FTS5 tokenization, signal minimization (`≤500` chars), cloud-sync rejection, and SQLite WAL secure deletion.
+   Enforces **27 automated checks** via declarative `contracts/repo-contract.json` (`evaluated_results.validator_checks_total: 27`), covering size ceilings, pointer stubs, mirror hashes, crisis directory synchronization, manifest parity, and zero em-dash hygiene.
+2. **Local Memory Engine Tests (`python scripts/satori_memory.py self-test`)**:
+   **10 of 10 unit and privacy tests passed** (`evaluated_results.memory_self_tests_passed: 10`), validating schema initialization, FTS5 tokenization, signal minimization (`≤500` chars), cloud-sync rejection, and SQLite WAL secure deletion.
 3. **350-Case Trigger Benchmark (`benchmarks.total_cases: 350`)**:
    - *Stratum 1 (Positives)*: 60 cases (`benchmarks.stratum_1_positives: 60`), **100.0% recall** (`evaluated_results.stratum_1_hits: 60/60`, target $\ge 90\%$).
    - *Stratum 2 (Negatives)*: 200 cases (`benchmarks.stratum_2_negatives: 200`), **98.0% non-activation rate** (`evaluated_results.stratum_2_hits: 196/200`, 95% Wilson CI `[94.97%, 99.22%]`, target $\ge 95\%$).

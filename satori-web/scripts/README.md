@@ -1,7 +1,7 @@
 # scripts
 
 ## Overview
-Live verification and smoke-test scripts that boot an in-process SatoriWeb HTTP server backed by the real `opencode-go` model (default `minimax-m3`) and exercise real model behavior end-to-end.
+Live verification and smoke-test scripts that boot an in-process SatoriWeb HTTP server backed by the real `opencode-go` model (default `deepseek-v4.1-flash`) and exercise real model behavior end-to-end.
 
 ## Interface
 - `[smoke.mjs]`: Boots a temporary `startServer` instance, registers a user, creates a conversation, submits a live prompt, and verifies health, entries, and host-only `/log` output.

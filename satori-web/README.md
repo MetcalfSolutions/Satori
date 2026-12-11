@@ -94,7 +94,7 @@ code field appears first; the existing **Sign in** flow is untouched.
 Each signed-in person gets an isolated vault under `SATOWEB_VAULT_ROOT`
 (strict 0700/0600 permissions, SQLite with FTS5, never your real
 `~/.satori/memory` vault). Satori reaches it only through scoped tools with
-full v6.7.0 parity: `vault_status`, `vault_log_signal`, `vault_search`,
+full v6.8.0 parity: `vault_status`, `vault_log_signal`, `vault_search`,
 `vault_review`, `vault_arc` (the gentle, non-coercive Graduation Signal), and
 `vault_forget` (secure deletion with `PRAGMA secure_delete = ON` + `VACUUM`).
 

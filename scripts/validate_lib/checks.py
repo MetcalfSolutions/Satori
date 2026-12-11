@@ -610,7 +610,7 @@ def check_release_checksums(ctx: ValidationContext) -> CheckResult:
             if not arc_path.exists():
                 errors.append(f"Archive '{arc_name}' listed in SHA256SUMS.txt does not exist in dist/")
             else:
-                actual_hash = ctx.sha256_file(arc_path)
+                actual_hash = ctx.sha256_raw_file(arc_path)
                 if actual_hash != parsed_sums[arc_name]:
                     errors.append(
                         f"Checksum mismatch for '{arc_name}': expected {parsed_sums[arc_name]}, got {actual_hash}"

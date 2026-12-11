@@ -5,5 +5,13 @@
     "tessl/skill-optimizer": {
       "version": "0.16.0"
     }
-  }
+  },
+  "agents": [
+    "claude-code",
+    "cursor",
+    "gemini",
+    "antigravity",
+    "codex",
+    "copilot"
+  ]
 }
