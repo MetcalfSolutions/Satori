@@ -71,6 +71,6 @@ python scripts/satori_memory.py purge --all --confirm
 The public documentation website (`https://metcalf.solutions/satori/`) sets zero cookies, runs zero analytics or tracking scripts, and embeds no third-party trackers.
 
 - **Web Fonts**: Typography is loaded from Google Fonts (`fonts.googleapis.com`).
-- **Infrastructure Logging**: The documentation site is hosted on **GitHub Pages**. GitHub may collect visitor IP addresses and technical request logs at the network infrastructure layer for security, abuse mitigation, and operational purposes in accordance with the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
-- **Zero Satori Egress**: The Satori skill and local memory engine (`scripts/satori_memory.py`) never communicate with GitHub Pages, Google Fonts, or any remote server.
+- **Infrastructure Logging**: The canonical documentation site (`https://metcalf.solutions/satori/`) is hosted on **Cloudflare Pages**. Cloudflare may collect visitor IP addresses and technical request logs at the network infrastructure layer for security, abuse mitigation, and operational purposes in accordance with the [Cloudflare Privacy Policy](https://www.cloudflare.com/privacypolicy/). The legacy GitHub Pages address serves only a redirect page to that canonical URL. GitHub may still log requests that reach the redirect, under the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+- **Zero Satori Egress**: The Satori skill and local memory engine (`scripts/satori_memory.py`) never communicate with Cloudflare Pages, the legacy GitHub Pages redirect, Google Fonts, or any remote server.
 
