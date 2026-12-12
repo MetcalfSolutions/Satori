@@ -229,7 +229,7 @@ def sync_facts_json(
 def sync_sitemap(root: pathlib.Path, today: dt.date) -> bool:
     sitemap_path = root / "docs" / "sitemap.xml"
     if not sitemap_path.exists():
-        raise FileNotFoundError(f"Missing sitemap at {sitemap_path}")
+        return False
 
     original = sitemap_path.read_text(encoding="utf-8")
     updated, count = re.subn(

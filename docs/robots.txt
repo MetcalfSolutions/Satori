@@ -1,7 +1,6 @@
 # Satori GitHub Pages robots.txt
 # Canonical destination is https://metcalf.solutions/satori/
+# Allow crawlers to fetch the root redirect stub so link equity consolidates cleanly.
 
 User-agent: *
 Allow: /
-
-Sitemap: https://metcalf.solutions/satori/sitemap.xml

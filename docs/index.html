@@ -5,17 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Redirecting to Satori: Free, Open-Source AI Wisdom Companion | Metcalf Solutions</title>
   <meta name="description" content="Satori has consolidated its canonical documentation and landing page at https://metcalf.solutions/satori/.">
-  <meta name="robots" content="noindex, follow">
   <link rel="canonical" href="https://metcalf.solutions/satori/">
   <meta http-equiv="refresh" content="0; url=https://metcalf.solutions/satori/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Satori: Free, Open-Source AI Wisdom Companion">
   <meta property="og:description" content="Built to be outgrown. Wisdom that tells you the truth, kindly. Free and open source under Apache 2.0.">
   <meta property="og:url" content="https://metcalf.solutions/satori/">
-  <meta property="og:image" content="https://metcalf.solutions/satori/assets/og-image.png">
+  <meta property="og:image" content="https://metcalf.solutions/satori/share.jpg">
   <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://metcalf.solutions/satori/share.jpg">
   <script>
-    window.location.replace('https://metcalf.solutions/satori/' + window.location.search + window.location.hash);
+    var hash = window.location.hash === '#crisis-resources' ? '#safety' : window.location.hash;
+    window.location.replace('https://metcalf.solutions/satori/' + window.location.search + hash);
   </script>
 </head>
 <body style="background:#161c1a;color:#e3e2da;font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center;">
