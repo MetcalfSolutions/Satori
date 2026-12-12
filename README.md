@@ -1,11 +1,11 @@
 # Satori
 
 <p align="center">
-  <a href="https://metcalf.solutions/satori/" aria-label="Take the Satori interactive tour"><img src="docs/assets/satori-hero-v6.svg" alt="Satori v6.8.0 overview diagram showing a psychologically grounded wisdom companion working across CLI, IDE, Web Chat, and self-hosted SatoriWeb Beta with a sub-8 KB Turn-1 load and 350-case trigger benchmark" width="820" /></a>
+  <a href="https://metcalf.solutions/satori/?utm_source=github&utm_medium=readme&utm_campaign=repo_funnel" aria-label="Take the Satori interactive tour"><img src="docs/assets/satori-hero-v6.svg" alt="Satori v6.8.0 overview diagram showing a psychologically grounded wisdom companion working across CLI, IDE, Web Chat, and self-hosted SatoriWeb Beta with a sub-8 KB Turn-1 load and 350-case trigger benchmark" width="820" /></a>
 </p>
 
 <p align="center">
-  <a href="https://metcalf.solutions/satori/"><img src="https://img.shields.io/badge/Website-metcalf.solutions%2Fsatori-165c36.svg?style=flat-square" alt="Official Satori Website" /></a>
+  <a href="https://metcalf.solutions/satori/?utm_source=github&utm_medium=readme&utm_campaign=repo_funnel"><img src="https://img.shields.io/badge/Website-metcalf.solutions%2Fsatori-165c36.svg?style=flat-square" alt="Official Satori Website" /></a>
   <a href="https://github.com/MetcalfSolutions/Satori/releases/tag/v6.8.0"><img src="https://img.shields.io/badge/Release-v6.8.0-7c6af7.svg?style=flat-square" alt="Satori v6.8.0 Release" /></a>
   <a href="https://github.com/MetcalfSolutions/Satori/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg?style=flat-square" alt="Apache 2.0 License" /></a>
   <a href="#installation--16-environment-matrix"><img src="https://img.shields.io/badge/Compatibility-Works%20across%20CLI%2C%20IDE%20%26%20Web%20Chat-e07b54.svg?style=flat-square" alt="Works across CLI, IDE & Web Chat" /></a>
@@ -27,11 +27,11 @@ npx skills add metcalfsolutions/satori
 
 > [!TIP]
 > **Looking for the interactive tour, worked conversations, non-technical web chat setup, or one-click zip downloads?**
-> Visit the canonical landing page at **[metcalf.solutions/satori](https://metcalf.solutions/satori/)**.
+> Visit the canonical landing page at **[metcalf.solutions/satori](https://metcalf.solutions/satori/?utm_source=github&utm_medium=readme&utm_campaign=repo_funnel)**.
 > This GitHub repository is Satori's technical home for `SKILL.md` source, CLI/IDE harnesses, 350-case benchmarks, troubleshooting ([Issues](https://github.com/MetcalfSolutions/Satori/issues)), and contributions.
 
 <p align="center">
-  <a href="https://metcalf.solutions/satori/"><strong>Official Website</strong></a> ·
+  <a href="https://metcalf.solutions/satori/?utm_source=github&utm_medium=readme&utm_campaign=repo_funnel"><strong>Official Website</strong></a> ·
   <a href="https://github.com/MetcalfSolutions/Satori/releases/latest/download/SatoriSkill-Full-v6.8.0.zip"><strong>Download Satori Full (v6.8.0 .zip)</strong></a> ·
   <a href="https://github.com/MetcalfSolutions/Satori/blob/main/CHANGELOG.md">Changelog</a> ·
   <a href="https://github.com/MetcalfSolutions/Satori/blob/main/GLOSSARY.md">Glossary</a> ·
@@ -59,7 +59,7 @@ Find your setup in the table below to jump to step-by-step installation instruct
 |---|---|---|---|
 | **AI Coding Agents (CLI & IDE)** | Claude Code, Cursor, Windsurf, Google Antigravity, Gemini CLI, OpenAI Codex CLI, OpenCode, Hermes Agent, OpenClaw, Grok Build | Full Repository / `npx skills` | [Jump to CLI & Terminal Install](#1-cli--terminal-agents-npx-skills-add) |
 | **Direct Git Clone & Local Vault** | Local CLI/IDE checkout with `~/.satori/memory/` SQLite vault | Full Repository (`git clone`) | [Jump to Direct Clone Guide](#2-local-cli--ide-git-clone--vault-initialization) |
-| **Frontier Web Chat** | Claude.ai (Pro/Team/Projects), Google Gemini Web (Skills) | Satori Full Release Archive (`SatoriSkill-Full-v6.8.0.zip`) | [Guided Setup on Website](https://metcalf.solutions/satori/#install) · [CLI/Manual Guide](#3-web-chat-full-zip-setup-claudeai--gemini-web) |
+| **Frontier Web Chat** | Claude.ai (Pro/Team/Projects), Google Gemini Web (Skills) | Satori Full Release Archive (`SatoriSkill-Full-v6.8.0.zip`) | [Guided Setup on Website](https://metcalf.solutions/satori/?utm_source=github&utm_medium=readme&utm_campaign=repo_funnel#install) · [CLI/Manual Guide](#3-web-chat-full-zip-setup-claudeai--gemini-web) |
 | **Edge, Custom GPTs & Open-Weights** | ChatGPT (Plus/Team Custom GPTs or free chat), xAI Grok Web, DeepSeek Chat, Meta AI, Ollama, LM Studio, Jan, vLLM | Satori Compact (`compact/SKILL.md` &lt;= 7,800 chars) | [Jump to Compact & Local Models Guide](#4-chatgpt-compact-edition--local-open-weights-setup--7800-chars) |
 | **Self-Hosted Private Web (Beta)** | Tailscale Tailnet or Cloudflare Tunnel (friends &amp; family access with Invite Code gate &amp; per-user vaults) | Optional Separate Install (`satori-web/`, excluded from `.zip` &amp; `npx skills add`) | [Jump to SatoriWeb Beta Guide](satori-web/README.md) |
 
@@ -410,6 +410,8 @@ Want to share a private Satori instance with friends or family without requiring
 
 Rather than relying on brittle model-name strings, Satori senses environment capability across **5 Behavioral Profiles** (`Profile 1: Claude 4.5/4.6` · `Profile 2: GPT-5/5.4 & o-series` · `Profile 3: Gemini 2.5/3.1 Pro` · `Profile 4: Open-Weights 32B+` · `Profile 5: Compact/Edge <32B & Voice`) and 3 detection tiers to adjust reasoning, token budgets, and output formatting dynamically. See the full multi-model capability calibration table in [`references/model-calibration.md`](references/model-calibration.md) and the [Architecture Specification](docs/architecture.md#7-multi-model-calibration--5-execution-profiles).
 
+Want a guided setup in plain language? The [Satori website](https://metcalf.solutions/satori/?utm_source=github&utm_medium=readme&utm_campaign=repo_funnel) walks through Claude, ChatGPT, and Gemini. This README stays the technical home for source, troubleshooting, and contributors.
+
 ---
 
 ## Safety, Scope & Global Crisis Resources
@@ -490,6 +492,8 @@ For CLI and IDE installations via `npx skills`, remove the `satori` skill folder
 No. Satori works alongside therapy, not as a replacement for it. Satori is not a licensed therapist, does not diagnose mental health conditions, and is not a crisis service. It provides structured, reflective dialogue to help you clarify thoughts and patterns between human sessions. Whenever acute crisis or danger appears, Satori halts exploration and routes you to [verified human crisis support](#safety-scope--global-crisis-resources).
 </details>
 
+For a guided overview of what Satori is and how to set it up, visit the [Satori website](https://metcalf.solutions/satori/?utm_source=github&utm_medium=readme&utm_campaign=repo_funnel).
+
 ---
 
 ## Verification, Contributing & Lineage
@@ -531,6 +535,8 @@ Contributions of new wisdom traditions, psychological frameworks, conversational
 3. Review [`PRIVACY.md`](PRIVACY.md) for data boundary and zero-telemetry constraints.
 4. Ensure `python scripts/validate_skill.py` passes all automated checks with zero errors.
 
+Looking for the guided setup and overview? Start on the [Satori website](https://metcalf.solutions/satori/?utm_source=github&utm_medium=readme&utm_campaign=repo_funnel). This repository remains the source, troubleshooting, and contributor hub.
+
 <details>
 <summary><strong>Clinical &amp; Philosophical Lineage</strong></summary>
 
@@ -543,7 +549,7 @@ Carl Rogers (unconditional positive regard), Aaron T. Beck (Cognitive Behavioral
 Satori's progressive disclosure, anti-slop voice gates, and evaluation harness were informed by open-source agent skill engineering across [`obra/superpowers`](https://github.com/obra/superpowers), [`anthropics/skills`](https://github.com/anthropics/skills), [`sickn33/antigravity-awesome-skills`](https://github.com/sickn33/antigravity-awesome-skills), [`blader/humanizer`](https://github.com/blader/humanizer), [`kepano/obsidian-skills`](https://github.com/kepano/obsidian-skills), [`AgriciDaniel/claude-obsidian`](https://github.com/AgriciDaniel/claude-obsidian), [`danielmiessler/fabric`](https://github.com/danielmiessler/fabric), [`ayghri/i-have-adhd`](https://github.com/ayghri/i-have-adhd), [`coreyhaines31/marketingskills`](https://github.com/coreyhaines31/marketingskills), [`alirezarezvani/claude-skills`](https://github.com/alirezarezvani/claude-skills), [`phuryn/pm-skills`](https://github.com/phuryn/pm-skills), [`deanpeters/Product-Manager-Skills`](https://github.com/deanpeters/Product-Manager-Skills), [`aiwithremy/claude-skills-llm-council`](https://github.com/aiwithremy/claude-skills-llm-council), [`RinDig/icm-architect`](https://github.com/RinDig/icm-architect), and [`prompt-security/clawsec`](https://github.com/prompt-security/clawsec). Full license attributions are recorded in [`NOTICE.md`](NOTICE.md).
 </details>
 
-Released under the [Apache License 2.0](LICENSE). Official landing page: [metcalf.solutions/satori](https://metcalf.solutions/satori/). Formal attributions in [`NOTICE.md`](NOTICE.md). Release history in [`CHANGELOG.md`](CHANGELOG.md).
+Released under the [Apache License 2.0](LICENSE). Official landing page: [metcalf.solutions/satori](https://metcalf.solutions/satori/?utm_source=github&utm_medium=readme&utm_campaign=repo_funnel). Formal attributions in [`NOTICE.md`](NOTICE.md). Release history in [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
