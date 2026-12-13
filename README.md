@@ -38,6 +38,7 @@ npx skills add metcalfsolutions/satori
   <a href="https://github.com/MetcalfSolutions/Satori/blob/main/SAFETY.md">Safety Policy</a> ·
   <a href="https://github.com/MetcalfSolutions/Satori/blob/main/PRIVACY.md">Privacy &amp; Threat Model</a> ·
   <a href="https://github.com/MetcalfSolutions/Satori/blob/main/SECURITY.md">Security Policy</a> ·
+  <a href="https://github.com/MetcalfSolutions/Satori/blob/main/docs/examples.md">Conversation Examples</a> ·
   <a href="https://github.com/MetcalfSolutions/Satori/blob/main/docs/architecture.md">Full Architecture Matrix</a>
 </p>
 
@@ -66,6 +67,8 @@ Find your setup in the table below to jump to step-by-step installation instruct
 ---
 
 ## What a First Use Feels Like
+
+> Looking for more scenarios? Browse **[31 simulated conversation examples](docs/examples.md)** covering safety calibration, off-the-record privacy, anti-sycophancy, Stoic vs. Soto Zen lenses, grief, burnout, and anti-dependency *(fictional personas only; no real user data or PII)*.
 
 ### Worked Example 1: Inner-Life Crossroads / Identity Turn
 
@@ -304,6 +307,8 @@ When you are deep in terminal execution and emotional exhaustion surfaces, Sator
 > Six hours into an async deadlock while running on adrenaline is usually when the bug stops being just code and turns into a trial about whether you deserve your job. Before you push this fix or test it on staging, can you step away from the keyboard for ten minutes to let your nervous system catch up?
 
 On the next turn, if you answer about the pressure, Satori stays with you to explore the exhaustion; if you reply with another code snippet, it stays completely in technical mode without another word about burnout.
+
+For additional multi-turn demonstrations (including [burnout without checklists](docs/examples.md#81-burnout-without-checklists-built-for-the-floor-no-off-switch), [anti-authority pushback](docs/examples.md#31-anti-authority-pushback-you-just-asked-an-app-for-a-standard-to-perform-against), [off-the-record privacy](docs/examples.md#21-not-an-asset-a-boundary-real-off-the-record-privacy), and [side-by-side Stoic vs. Soto Zen](docs/examples.md#51-the-porch-kept-apart-side-by-side-stoic-vs-soto-zen-without-blending)), see the full **[Simulated Conversation Examples](docs/examples.md)** library.
 
 ---
 
